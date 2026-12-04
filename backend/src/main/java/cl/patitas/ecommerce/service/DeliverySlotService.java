@@ -8,6 +8,7 @@ import cl.patitas.ecommerce.dto.DeliveryDtos.DeliverySlotDto;
 import cl.patitas.ecommerce.dto.DeliveryDtos.DeliverySlotsResponse;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.repository.OrderRepository;
+import cl.patitas.ecommerce.security.TenantContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,10 +62,12 @@ public class DeliverySlotService {
 
         List<DeliverySlotDto> slots = new ArrayList<>(SLOTS_COUNT);
         int maxSlots = deliveryProperties.maxDailySlots();
+        Long tenantId = TenantContext.requireTenantId();
 
         while (slots.size() < SLOTS_COUNT) {
             if (DELIVERY_DAYS.contains(cursor.getDayOfWeek())) {
-                long booked = orderRepository.countByDeliveryTypeAndScheduledDeliveryDateAndOrderStatusNot(
+                long booked = orderRepository.countByTenantIdAndDeliveryTypeAndScheduledDeliveryDateAndOrderStatusNot(
+                    tenantId,
                     DeliveryType.DELIVERY,
                     cursor,
                     OrderStatus.CANCELLED

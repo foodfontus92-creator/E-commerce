@@ -5,9 +5,12 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface SubscriptionRepository extends JpaRepository<Subscription, UUID> {
     @EntityGraph(attributePaths = {"variant", "variant.product"})
-    List<Subscription> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<Subscription> findByTenantIdAndUserIdOrderByCreatedAtDesc(Long tenantId, UUID userId);
+
+    Optional<Subscription> findByIdAndTenantId(UUID id, Long tenantId);
 }

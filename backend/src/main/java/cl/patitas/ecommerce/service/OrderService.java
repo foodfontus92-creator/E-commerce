@@ -15,6 +15,7 @@ import cl.patitas.ecommerce.repository.*;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.OrderOwnershipGuard;
 import cl.patitas.ecommerce.security.SecurityUser;
+import cl.patitas.ecommerce.security.TenantContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +72,7 @@ public class OrderService {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public CreatedOrderResult createOrder(CreateOrderRequest request, SecurityUser currentUser) {
+        Long tenantId = TenantContext.requireTenantId();
         deliverySlotService.validateDeliveryDate(request.scheduledDeliveryDate(), request.deliveryType());
 
         String cleanAddress = inputSanitizer.sanitizePlainText(request.shippingAddress());
@@ -83,10 +85,11 @@ public class OrderService {
         }
 
         User user = currentUser != null
-            ? userRepository.findById(currentUser.getId()).orElse(null)
+            ? userRepository.findByIdAndTenantId(currentUser.getId(), tenantId).orElse(null)
             : null;
 
         Order order = new Order();
+        order.setTenantId(tenantId);
         order.setOrderNumber(generateOrderNumber());
         order.setUser(user);
         order.setCustomerName(inputSanitizer.sanitizePlainText(request.customerName()));
@@ -122,6 +125,9 @@ public class OrderService {
                 : variantRepository.findById(itemReq.variantId())
                     .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()));
 
+            if (!tenantId.equals(variant.getProduct().getTenantId())) {
+                throw new ResourceNotFoundException("Variante no encontrada en esta tienda: " + itemReq.variantId());
+            }
             if (!variant.getProduct().isActive()) {
                 throw new BusinessValidationException("El producto " + variant.getProduct().getName() + " ya no está disponible.");
             }
@@ -135,7 +141,6 @@ public class OrderService {
                 variant.setStock(variant.getStock() - itemReq.quantity());
             }
 
-            // Zero-Trust Pricing: cálculo exclusivo desde precios y descuentos reales en BD
             int unitPrice = itemReq.isSubscription()
                 ? variant.calculateSubscriptionPriceClp()
                 : variant.getPriceClp();
@@ -207,6 +212,7 @@ public class OrderService {
         for (OrderItem item : order.getItems()) {
             if (item.isSubscription()) {
                 Subscription sub = new Subscription();
+                sub.setTenantId(order.getTenantId());
                 sub.setUser(user);
                 sub.setVariant(item.getVariant());
                 sub.setFrequencyDays(30);
@@ -220,7 +226,8 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderResponse getByOrderNumber(String orderNumber, SecurityUser currentUser, String guestOrderCookie) {
-        Order order = orderRepository.findByOrderNumber(orderNumber)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findByTenantIdAndOrderNumber(tenantId, orderNumber)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + orderNumber));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
         return dtoMapper.toOrderResponse(order);
@@ -228,7 +235,8 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public List<OrderResponse> getMyOrders(UUID userId) {
-        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+        Long tenantId = TenantContext.requireTenantId();
+        return orderRepository.findByTenantIdAndUserIdOrderByCreatedAtDesc(tenantId, userId).stream()
             .map(dtoMapper::toOrderResponse)
             .toList();
     }

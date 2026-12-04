@@ -37,7 +37,19 @@ public class OrderOwnershipGuard {
     }
 
     public void assertCanAccessOrder(Order order, SecurityUser currentUser, String guestOrderCookie) {
+        if (currentUser != null && currentUser.getRole() == Role.ROLE_SUPER_ADMIN) {
+            return;
+        }
+
+        Long activeTenantId = TenantContext.getTenantId();
+        if (activeTenantId != null && !activeTenantId.equals(order.getTenantId())) {
+            throw new AccessDeniedException("El pedido pertenece a otra tienda.");
+        }
+
         if (currentUser != null && currentUser.getRole() == Role.ROLE_ADMIN) {
+            if (!currentUser.getTenantId().equals(order.getTenantId())) {
+                throw new AccessDeniedException("No tienes permiso para acceder a pedidos de otra tienda.");
+            }
             return;
         }
 
@@ -48,7 +60,6 @@ public class OrderOwnershipGuard {
             return;
         }
 
-        // Pedido de invitado: exige cookie HttpOnly firmada/secreta coincidente en tiempo constante
         String expectedHash = order.getGuestAccessTokenHash();
         if (expectedHash == null || guestOrderCookie == null || guestOrderCookie.isBlank()) {
             throw new AccessDeniedException("No tienes autorización para consultar este pedido.");

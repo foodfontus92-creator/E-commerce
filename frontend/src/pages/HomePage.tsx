@@ -10,8 +10,11 @@ import {
 import { api, extractErrorMessage } from '../lib/api';
 import type { FoodType, LifeStage, PetType, Product } from '../types/api';
 import { ProductCard } from '../components/ProductCard';
+import { useTenantStore } from '../store/useTenantStore';
 
 export function HomePage() {
+  const storeName = useTenantStore((s) => s.name);
+  const primaryColor = useTenantStore((s) => s.primaryColor);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +67,16 @@ export function HomePage() {
   return (
     <div>
       {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-sage-600 via-sage-500 to-sage-700 text-white">
+      <section
+        className="relative overflow-hidden text-white"
+        style={{
+          background: `linear-gradient(135deg, ${primaryColor || 'var(--color-primary)'}, #1F2925)`,
+        }}
+      >
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 md:py-16 lg:px-8">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold tracking-wide text-terracotta-100 backdrop-blur-sm">
-              Despachos programados en Santiago · Lun, Mié y Vie
+              {storeName ? `${storeName} · ` : ''}Despachos programados en Santiago · Lun, Mié y Vie
             </span>
             <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
               Nutrición real y fresca directo a su plato

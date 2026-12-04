@@ -9,6 +9,7 @@ import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.JwtService;
 import cl.patitas.ecommerce.security.SecurityUser;
+import cl.patitas.ecommerce.security.TenantContext;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -54,12 +55,14 @@ public class AuthService {
 
     @Transactional
     public IssuedSession register(RegisterRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
         String normalizedEmail = request.email().trim().toLowerCase();
-        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
-            throw new BusinessValidationException("Ya existe una cuenta registrada con ese correo electrónico.");
+        if (userRepository.existsByTenantIdAndEmailIgnoreCase(tenantId, normalizedEmail)) {
+            throw new BusinessValidationException("Ya existe una cuenta registrada con ese correo electrónico en esta tienda.");
         }
 
         User user = new User();
+        user.setTenantId(tenantId);
         user.setFullName(inputSanitizer.sanitizePlainText(request.fullName()));
         user.setEmail(normalizedEmail);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
@@ -92,10 +95,21 @@ public class AuthService {
         try {
             Claims claims = jwtService.parseAndValidate(refreshToken, JwtService.TOKEN_TYPE_REFRESH);
             String email = claims.getSubject();
-            User user = userRepository.findByEmailIgnoreCase(email)
+            String role = claims.get("role", String.class);
+            Number tenantNum = claims.get("tenantId", Number.class);
+            Long tokenTenantId = tenantNum != null ? tenantNum.longValue() : null;
+            Long activeTenantId = TenantContext.requireTenantId();
+
+            boolean isSuperAdmin = Role.ROLE_SUPER_ADMIN.name().equals(role);
+            if (!isSuperAdmin && (tokenTenantId == null || !tokenTenantId.equals(activeTenantId))) {
+                throw new BadCredentialsException("El refresh token no pertenece a esta tienda.");
+            }
+
+            User user = (isSuperAdmin
+                ? userRepository.findFirstByEmailIgnoreCaseAndRole(email, Role.ROLE_SUPER_ADMIN)
+                : userRepository.findByTenantIdAndEmailIgnoreCase(activeTenantId, email))
                 .orElseThrow(() -> new BadCredentialsException("Usuario inválido."));
 
-            // Rotación de refresh token: revoca el anterior inmediatamente
             jwtService.revokeToken(refreshToken);
             return issueSessionForUser(user);
         } catch (JwtException ex) {

@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { ApiErrorBody } from '../types/api';
+import { resolveTenantSlug } from './tenant';
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_URL?.trim() || 'http://localhost:8080/api/v1';
@@ -27,6 +28,11 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
 }
 
 const AUTH_SKIP_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+
+api.interceptors.request.use((config) => {
+  config.headers['X-Tenant-Slug'] = resolveTenantSlug();
+  return config;
+});
 
 api.interceptors.response.use(
   (response) => response,

@@ -1,0 +1,262 @@
+package cl.patitas.ecommerce;
+
+import cl.patitas.ecommerce.config.ClockConfig;
+import cl.patitas.ecommerce.domain.entity.Product;
+import cl.patitas.ecommerce.domain.entity.ProductVariant;
+import cl.patitas.ecommerce.domain.entity.Tenant;
+import cl.patitas.ecommerce.domain.entity.User;
+import cl.patitas.ecommerce.domain.enums.FoodType;
+import cl.patitas.ecommerce.domain.enums.LifeStage;
+import cl.patitas.ecommerce.domain.enums.PetType;
+import cl.patitas.ecommerce.domain.enums.Role;
+import cl.patitas.ecommerce.repository.OrderRepository;
+import cl.patitas.ecommerce.repository.ProductRepository;
+import cl.patitas.ecommerce.repository.SubscriptionRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
+import cl.patitas.ecommerce.repository.UserRepository;
+import cl.patitas.ecommerce.security.AuthCookieService;
+import cl.patitas.ecommerce.security.RateLimitingFilter;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class MultiTenantSaaSIntegrationTest {
+
+    @TestConfiguration
+    static class FixedClockConfig {
+        @Bean
+        @Primary
+        Clock saasTestClock() {
+            return Clock.fixed(
+                LocalDateTime.of(2026, 5, 4, 10, 0).atZone(ClockConfig.SANTIAGO_ZONE).toInstant(),
+                ClockConfig.SANTIAGO_ZONE
+            );
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private TenantRepository tenantRepository;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private ProductRepository productRepository;
+    @Autowired
+    private OrderRepository orderRepository;
+    @Autowired
+    private SubscriptionRepository subscriptionRepository;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    @Autowired
+    private RateLimitingFilter rateLimitingFilter;
+
+    private Long patitasId;
+
+    @BeforeEach
+    void setUp() {
+        rateLimitingFilter.clearBuckets();
+        subscriptionRepository.deleteAll();
+        orderRepository.deleteAll();
+        productRepository.deleteAll();
+        userRepository.deleteAll();
+        tenantRepository.deleteAll();
+
+        Tenant patitas = new Tenant();
+        patitas.setSlug("patitas");
+        patitas.setName("Patitas Pet Shop");
+        patitas.setWhatsappNumber("+56987654321");
+        patitas.setPrimaryColor("#4A6B5D");
+        patitas.setActive(true);
+        patitas.setPlan("PRO");
+        patitasId = tenantRepository.save(patitas).getId();
+
+        User adminPatitas = new User();
+        adminPatitas.setTenantId(patitasId);
+        adminPatitas.setFullName("Admin Patitas");
+        adminPatitas.setEmail("admin@patitascl.cl");
+        adminPatitas.setPasswordHash(passwordEncoder.encode("AdminPatitas2026!"));
+        adminPatitas.setPhoneWhatsapp("+56987654321");
+        adminPatitas.setRole(Role.ROLE_ADMIN);
+        userRepository.save(adminPatitas);
+
+        User superAdmin = new User();
+        superAdmin.setTenantId(patitasId);
+        superAdmin.setFullName("Super Admin Fodtech");
+        superAdmin.setEmail("superadmin@fodtech.cl");
+        superAdmin.setPasswordHash(passwordEncoder.encode("SuperAdminFodtech2026!"));
+        superAdmin.setPhoneWhatsapp("+56987654321");
+        superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+        userRepository.save(superAdmin);
+
+        Product p = new Product();
+        p.setTenantId(patitasId);
+        p.setName("Orijen Patitas");
+        p.setSlug("orijen-patitas");
+        p.setDescription("Solo para tienda patitas.");
+        p.setPetType(PetType.DOG);
+        p.setLifeStage(LifeStage.ADULT);
+        p.setFoodType(FoodType.DRY);
+        p.setBrand("Orijen");
+        p.setImageUrl("https://images.unsplash.com/photo-1589924691995-400dc9ecc119");
+        p.setActive(true);
+
+        ProductVariant v = new ProductVariant();
+        v.setWeightKg(new BigDecimal("3.00"));
+        v.setSku("PAT-MT-3KG");
+        v.setPriceClp(32990);
+        v.setSubscriptionDiscountPercent(10);
+        v.setStock(10);
+        p.addVariant(v);
+        productRepository.save(p);
+    }
+
+    @Test
+    void storefrontResolvesDefaultHeaderAndSubdomainAndBlocksUnknownTenants() throws Exception {
+        // 1. Default host -> patitas
+        mockMvc.perform(get("/api/v1/storefront/config"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slug").value("patitas"))
+            .andExpect(jsonPath("$.name").value("Patitas Pet Shop"))
+            .andExpect(jsonPath("$.primaryColor").value("#4A6B5D"));
+
+        // 2. Tenant inexistente -> 404
+        mockMvc.perform(get("/api/v1/storefront/config")
+                .header("X-Tenant-Slug", "tienda-fantasma"))
+            .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void superAdminCreatesManagesSuspendsTenantsAndEnforcesStrictIsolation() throws Exception {
+        // 1. Admin regular no puede acceder a /api/v1/superadmin/tenants -> 403
+        MvcResult adminLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"AdminPatitas2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie patitasAdminCookie = adminLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        mockMvc.perform(get("/api/v1/superadmin/tenants").cookie(patitasAdminCookie))
+            .andExpect(status().isForbidden());
+
+        // 2. SuperAdmin inicia sesión y crea nueva tienda 'cliente1'
+        MvcResult superLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"superadmin@fodtech.cl\",\"password\":\"SuperAdminFodtech2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie superCookie = superLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        String createTenantBody = """
+            {
+              "slug": "cliente1",
+              "name": "Huellitas del Sur",
+              "whatsappNumber": "+56999998888",
+              "primaryColor": "#D47858",
+              "plan": "ENTERPRISE",
+              "adminFullName": "Sofía Admin",
+              "adminEmail": "admin@huellitas.cl",
+              "adminPassword": "HuellitasAdmin2026!",
+              "adminPhoneWhatsapp": "+56999998888"
+            }
+            """;
+
+        MvcResult createdTenantRes = mockMvc.perform(post("/api/v1/superadmin/tenants")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createTenantBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.slug").value("cliente1"))
+            .andExpect(jsonPath("$.plan").value("ENTERPRISE"))
+            .andReturn();
+
+        Long cliente1Id = tenantRepository.findBySlugIgnoreCase("cliente1").orElseThrow().getId();
+        assertThat(createdTenantRes.getResponse().getContentAsString()).contains("Huellitas del Sur");
+
+        // 3. Resolución por subdominio Origin: https://cliente1.tienda.fodtech.cl
+        mockMvc.perform(get("/api/v1/storefront/config")
+                .header("Origin", "https://cliente1.tienda.fodtech.cl"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slug").value("cliente1"))
+            .andExpect(jsonPath("$.name").value("Huellitas del Sur"))
+            .andExpect(jsonPath("$.primaryColor").value("#D47858"));
+
+        // 4. Aislamiento de catálogo: productos de 'patitas' NO se ven en 'cliente1'
+        mockMvc.perform(get("/api/v1/products"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)));
+
+        mockMvc.perform(get("/api/v1/products")
+                .header("X-Tenant-Slug", "cliente1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(0)));
+
+        // 5. Mismo correo puede registrarse en ambas tiendas de forma independiente
+        String sameEmailPayload = """
+            {
+              "fullName": "Camila Cliente",
+              "email": "camila@shared.cl",
+              "password": "CamilaPassword2026!",
+              "phoneWhatsapp": "+56912345678"
+            }
+            """;
+        mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(sameEmailPayload))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                .header("X-Tenant-Slug", "cliente1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(sameEmailPayload))
+            .andExpect(status().isCreated());
+
+        // 6. JWT emitido para 'patitas' es rechazado con 403 al usarlo contra 'cliente1'
+        mockMvc.perform(get("/api/v1/admin/orders")
+                .header("X-Tenant-Slug", "cliente1")
+                .cookie(patitasAdminCookie))
+            .andExpect(status().isForbidden());
+
+        // 7. SuperAdmin suspende 'cliente1' -> tráfico hacia 'cliente1' responde 403 y luego la reactiva
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + cliente1Id + "/status")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(false));
+
+        mockMvc.perform(get("/api/v1/storefront/config")
+                .header("X-Tenant-Slug", "cliente1"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + cliente1Id + "/status")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(true));
+    }
+}

@@ -7,6 +7,7 @@ import cl.patitas.ecommerce.domain.enums.PetType;
 import cl.patitas.ecommerce.dto.ProductDtos.ProductResponse;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.ProductRepository;
+import cl.patitas.ecommerce.security.TenantContext;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -36,8 +37,11 @@ public class ProductService {
         String brand,
         String search
     ) {
+        Long tenantId = TenantContext.requireTenantId();
+
         Specification<Product> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("tenantId"), tenantId));
             predicates.add(cb.isTrue(root.get("active")));
 
             if (petType != null) {
@@ -70,7 +74,8 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponse getBySlug(String slug) {
-        Product product = productRepository.findBySlug(slug)
+        Long tenantId = TenantContext.requireTenantId();
+        Product product = productRepository.findByTenantIdAndSlug(tenantId, slug)
             .filter(Product::isActive)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado: " + slug));
         return dtoMapper.toProductResponse(product);

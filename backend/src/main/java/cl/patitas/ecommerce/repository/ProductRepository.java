@@ -18,15 +18,16 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     @EntityGraph(attributePaths = {"variants"})
     List<Product> findAll(@Nullable Specification<Product> spec, Sort sort);
 
-    @Override
     @EntityGraph(attributePaths = {"variants"})
-    List<Product> findAll();
+    List<Product> findAllByTenantIdOrderByNameAsc(Long tenantId);
 
     @EntityGraph(attributePaths = {"variants"})
-    Optional<Product> findBySlug(String slug);
+    Optional<Product> findByTenantIdAndSlug(Long tenantId, String slug);
 
     @EntityGraph(attributePaths = {"variants"})
-    Optional<Product> findWithVariantsById(UUID id);
+    Optional<Product> findWithVariantsByIdAndTenantId(UUID id, Long tenantId);
 
-    boolean existsBySlug(String slug);
+    boolean existsByTenantIdAndSlug(Long tenantId, String slug);
+
+    long countByTenantId(Long tenantId);
 }

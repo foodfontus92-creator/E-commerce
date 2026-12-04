@@ -1,0 +1,53 @@
+package cl.patitas.ecommerce.controller;
+
+import cl.patitas.ecommerce.dto.TenantDtos.*;
+import cl.patitas.ecommerce.service.TenantService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/superadmin/tenants")
+@PreAuthorize("hasRole('SUPER_ADMIN')")
+public class SuperAdminTenantController {
+
+    private final TenantService tenantService;
+
+    public SuperAdminTenantController(TenantService tenantService) {
+        this.tenantService = tenantService;
+    }
+
+    @GetMapping
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<TenantSummaryResponse>> listTenants() {
+        return ResponseEntity.ok(tenantService.listAllTenants());
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<TenantSummaryResponse> createTenant(@Valid @RequestBody CreateTenantRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(tenantService.createTenantWithAdmin(request));
+    }
+
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<TenantSummaryResponse> updateTenant(
+        @PathVariable Long id,
+        @Valid @RequestBody UpdateTenantRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.updateTenant(id, request));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<TenantSummaryResponse> updateTenantStatus(
+        @PathVariable Long id,
+        @Valid @RequestBody UpdateTenantStatusRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.updateTenantStatus(id, request.active()));
+    }
+}

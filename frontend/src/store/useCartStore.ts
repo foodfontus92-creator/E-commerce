@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Product, ProductVariant } from '../types/api';
 import { FREE_SHIPPING_THRESHOLD_CLP, STANDARD_SHIPPING_CLP } from '../lib/format';
+import { resolveTenantSlug } from '../lib/tenant';
 
 export interface CartItem {
   variantId: string;
@@ -113,7 +114,7 @@ export const useCartStore = create<CartState>()(
       clearCart: () => set({ items: [], drawerOpen: false }),
     }),
     {
-      name: 'patitas-cart',
+      name: `storefront-cart-${resolveTenantSlug()}`,
       partialize: (state) => ({ items: state.items }),
     }
   )

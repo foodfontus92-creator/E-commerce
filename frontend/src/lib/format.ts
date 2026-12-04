@@ -8,6 +8,8 @@ import type {
   PetType,
 } from '../types/api';
 import { STORE_WHATSAPP } from './api';
+import { normalizeWhatsappDigits } from './tenant';
+import { useTenantStore } from '../store/useTenantStore';
 
 export const FREE_SHIPPING_THRESHOLD_CLP = 45000;
 export const STANDARD_SHIPPING_CLP = 3990;
@@ -130,9 +132,12 @@ export function buildWhatsappOrderUrl(order: OrderResponse): string {
     ? `${PAYMENT_METHOD_LABEL[order.payment.paymentMethod]} (${PAYMENT_STATUS_LABEL[order.payment.status]})`
     : 'Por confirmar';
 
+  const { name, whatsappNumber } = useTenantStore.getState();
+  const storeName = name || 'Tienda Online';
+
   const message = [
     `🐾 *Resumen de Pedido ${order.orderNumber}*`,
-    `Hola *Patitas & Nutrición*, acabo de realizar este pedido:`,
+    `Hola *${storeName}*, acabo de realizar este pedido:`,
     '',
     itemsText,
     '',
@@ -144,6 +149,6 @@ export function buildWhatsappOrderUrl(order: OrderResponse): string {
     `Cliente: ${order.customerName} (${order.customerWhatsapp})`,
   ].join('\n');
 
-  const cleanNumber = STORE_WHATSAPP.replace(/\D/g, '');
+  const cleanNumber = normalizeWhatsappDigits(whatsappNumber, STORE_WHATSAPP);
   return `https://wa.me/${cleanNumber}?text=${encodeURIComponent(message)}`;
 }

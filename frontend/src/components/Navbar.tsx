@@ -1,17 +1,26 @@
 import { Link, NavLink } from 'react-router-dom';
-import { ShoppingBag, User, ShieldCheck, Truck, Sparkles } from 'lucide-react';
+import { ShoppingBag, User, ShieldCheck, Building2, Truck, Sparkles } from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import { getStoreInitials } from '../lib/tenant';
 
 export function Navbar() {
   const items = useCartStore((s) => s.items);
   const setDrawerOpen = useCartStore((s) => s.setDrawerOpen);
   const { itemCount } = computeCartTotals(items);
   const user = useAuthStore((s) => s.user);
+  const storeName = useTenantStore((s) => s.name) || 'Tienda Online';
+  const logoUrl = useTenantStore((s) => s.logoUrl);
+  const primaryColor = useTenantStore((s) => s.primaryColor);
+  const brandBgStyle = { backgroundColor: primaryColor || 'var(--color-primary)' };
 
   return (
     <header className="sticky top-0 z-40 border-b border-sage-200/70 bg-oat/95 backdrop-blur-md">
-      <div className="bg-sage-600 px-4 py-1.5 text-center text-xs font-medium text-white">
+      <div
+        className="px-4 py-1.5 text-center text-xs font-medium text-white"
+        style={brandBgStyle}
+      >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
             <Truck className="h-3.5 w-3.5 text-terracotta-100" />
@@ -27,15 +36,26 @@ export function Navbar() {
 
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sage-500 text-lg font-extrabold text-white shadow-sm">
-            🐾
-          </div>
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={storeName}
+              className="h-10 w-10 rounded-2xl border border-sage-200 bg-white object-cover shadow-sm"
+            />
+          ) : (
+            <div
+              className="flex h-10 w-10 items-center justify-center rounded-2xl text-sm font-extrabold tracking-tight text-white shadow-sm"
+              style={brandBgStyle}
+            >
+              {getStoreInitials(storeName)}
+            </div>
+          )}
           <div>
             <span className="block text-base font-extrabold tracking-tight text-ink sm:text-lg">
-              Patitas & Nutrición
+              {storeName}
             </span>
             <span className="block text-[11px] font-medium text-sage-600">
-              Alimento Real · Chile
+              Nutrición Mascotas · Chile
             </span>
           </div>
         </Link>
@@ -77,6 +97,21 @@ export function Navbar() {
               Admin & Ruta
             </NavLink>
           )}
+          {user?.role === 'ROLE_SUPER_ADMIN' && (
+            <NavLink
+              to="/superadmin"
+              className={({ isActive }) =>
+                `inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs ${
+                  isActive
+                    ? 'bg-ink text-white'
+                    : 'bg-sand text-ink hover:bg-sage-100'
+                }`
+              }
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              SuperAdmin SaaS
+            </NavLink>
+          )}
         </nav>
 
         <div className="flex items-center gap-2.5">
@@ -108,10 +143,21 @@ export function Navbar() {
             </Link>
           )}
 
+          {user?.role === 'ROLE_SUPER_ADMIN' && (
+            <Link
+              to="/superadmin"
+              className="inline-flex items-center rounded-full bg-ink p-2 text-white md:hidden"
+              title="SuperAdmin SaaS"
+            >
+              <Building2 className="h-4 w-4" />
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="relative inline-flex items-center gap-2 rounded-full bg-sage-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-sage-600 sm:text-sm"
+            style={brandBgStyle}
+            className="relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 sm:text-sm"
           >
             <ShoppingBag className="h-4 w-4" />
             <span className="hidden sm:inline">Carrito</span>

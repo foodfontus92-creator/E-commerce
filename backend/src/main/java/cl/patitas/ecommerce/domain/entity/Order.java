@@ -18,10 +18,13 @@ import java.util.UUID;
 @Entity
 @Table(
     name = "orders",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uq_orders_tenant_order_number", columnNames = {"tenant_id", "order_number"})
+    },
     indexes = {
-        @Index(name = "idx_orders_order_number", columnList = "order_number"),
-        @Index(name = "idx_orders_user_id", columnList = "user_id"),
-        @Index(name = "idx_orders_delivery_schedule", columnList = "delivery_type, scheduled_delivery_date, order_status")
+        @Index(name = "idx_orders_tenant_number", columnList = "tenant_id, order_number"),
+        @Index(name = "idx_orders_tenant_user", columnList = "tenant_id, user_id"),
+        @Index(name = "idx_orders_tenant_schedule", columnList = "tenant_id, delivery_type, scheduled_delivery_date, order_status")
     }
 )
 public class Order {
@@ -30,7 +33,10 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "order_number", nullable = false, unique = true, length = 40)
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
+
+    @Column(name = "order_number", nullable = false, length = 40)
     private String orderNumber;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -111,6 +117,9 @@ public class Order {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
 
     public String getOrderNumber() { return orderNumber; }
     public void setOrderNumber(String orderNumber) { this.orderNumber = orderNumber; }

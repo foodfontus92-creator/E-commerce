@@ -3,6 +3,7 @@ package cl.patitas.ecommerce;
 import cl.patitas.ecommerce.config.ClockConfig;
 import cl.patitas.ecommerce.domain.entity.Product;
 import cl.patitas.ecommerce.domain.entity.ProductVariant;
+import cl.patitas.ecommerce.domain.entity.Tenant;
 import cl.patitas.ecommerce.domain.entity.User;
 import cl.patitas.ecommerce.domain.enums.FoodType;
 import cl.patitas.ecommerce.domain.enums.LifeStage;
@@ -11,6 +12,7 @@ import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.ProductVariantRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.AuthCookieService;
 import cl.patitas.ecommerce.security.RateLimitingFilter;
@@ -73,6 +75,8 @@ class OrderAndAdminIntegrationTest {
     @Autowired
     private OrderRepository orderRepository;
     @Autowired
+    private TenantRepository tenantRepository;
+    @Autowired
     private PasswordEncoder passwordEncoder;
     @Autowired
     private RateLimitingFilter rateLimitingFilter;
@@ -86,7 +90,16 @@ class OrderAndAdminIntegrationTest {
         productRepository.deleteAll();
         userRepository.deleteAll();
 
+        Tenant patitas = tenantRepository.findBySlugIgnoreCase("patitas").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("patitas");
+            t.setName("Patitas Pet Shop");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+
         User admin = new User();
+        admin.setTenantId(patitas.getId());
         admin.setFullName("Admin Test");
         admin.setEmail("admin@test.cl");
         admin.setPasswordHash(passwordEncoder.encode("AdminTest2026!"));
@@ -95,6 +108,7 @@ class OrderAndAdminIntegrationTest {
         userRepository.save(admin);
 
         Product product = new Product();
+        product.setTenantId(patitas.getId());
         product.setName("Acana Puppy");
         product.setSlug("acana-puppy-test");
         product.setDescription("Alimento completo para cachorros.");

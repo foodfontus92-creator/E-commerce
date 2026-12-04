@@ -16,9 +16,12 @@ import java.util.UUID;
 @Entity
 @Table(
     name = "products",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uq_products_tenant_slug", columnNames = {"tenant_id", "slug"})
+    },
     indexes = {
-        @Index(name = "idx_products_slug", columnList = "slug"),
-        @Index(name = "idx_products_filters", columnList = "active, pet_type, life_stage, food_type")
+        @Index(name = "idx_products_tenant_slug", columnList = "tenant_id, slug"),
+        @Index(name = "idx_products_tenant_filters", columnList = "tenant_id, active, pet_type, life_stage, food_type")
     }
 )
 public class Product {
@@ -27,10 +30,13 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
+
     @Column(name = "name", nullable = false, length = 180)
     private String name;
 
-    @Column(name = "slug", nullable = false, unique = true, length = 200)
+    @Column(name = "slug", nullable = false, length = 200)
     private String slug;
 
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
@@ -81,6 +87,9 @@ public class Product {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }

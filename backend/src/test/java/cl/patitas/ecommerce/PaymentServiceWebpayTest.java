@@ -10,10 +10,15 @@ import cl.patitas.ecommerce.dto.PaymentDtos.WebpayCommitResponse;
 import cl.patitas.ecommerce.dto.PaymentDtos.WebpayInitResponse;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.PaymentTransactionRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.OrderOwnershipGuard;
 import cl.patitas.ecommerce.security.SecurityUser;
+import cl.patitas.ecommerce.security.TenantContext;
 import cl.patitas.ecommerce.service.*;
+import cl.patitas.ecommerce.service.WebpayGatewayClient.WebpayCredentials;
+import cl.transbank.common.IntegrationType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +44,8 @@ class PaymentServiceWebpayTest {
     @Mock
     private PaymentTransactionRepository paymentTransactionRepository;
     @Mock
+    private TenantRepository tenantRepository;
+    @Mock
     private WebpayGatewayClient webpayGatewayClient;
     @Mock
     private InventoryService inventoryService;
@@ -52,6 +59,7 @@ class PaymentServiceWebpayTest {
 
     @BeforeEach
     void setUp() {
+        TenantContext.setTenant(1L, "patitas");
         WebpayProperties webpayProperties = new WebpayProperties(
             "TEST",
             "597055555532",
@@ -67,6 +75,7 @@ class PaymentServiceWebpayTest {
         paymentService = new PaymentService(
             orderRepository,
             paymentTransactionRepository,
+            tenantRepository,
             webpayGatewayClient,
             webpayProperties,
             storeProperties,
@@ -80,8 +89,14 @@ class PaymentServiceWebpayTest {
         );
     }
 
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
+    }
+
     private Order sampleOrder(UUID orderId, User owner, String guestToken) {
         Product product = new Product();
+        product.setTenantId(1L);
         product.setName("Orijen Adulto");
         product.setBrand("Orijen");
         product.setSlug("orijen-adulto");
@@ -101,6 +116,7 @@ class PaymentServiceWebpayTest {
 
         Order order = new Order();
         order.setId(orderId);
+        order.setTenantId(1L);
         order.setOrderNumber("ORD-2026-ABC123");
         order.setUser(owner);
         if (guestToken != null) {
@@ -134,27 +150,41 @@ class PaymentServiceWebpayTest {
     }
 
     @Test
-    void initWebpayPersistsTokenAndReturnsTransbankUrl() {
+    void initWebpayUsesTenantCustomCredentialsWhenConfigured() {
         UUID orderId = UUID.randomUUID();
         User owner = new User();
         owner.setId(UUID.randomUUID());
+        owner.setTenantId(1L);
         owner.setEmail("camila@test.cl");
         owner.setPasswordHash("hash");
         owner.setFullName("Camila");
         owner.setRole(Role.ROLE_CUSTOMER);
 
+        Tenant customTenant = new Tenant();
+        customTenant.setId(1L);
+        customTenant.setSlug("patitas");
+        customTenant.setWebpayCommerceCode("597099999999");
+        customTenant.setWebpayApiKey("TENANT_SECRET_API_KEY");
+        customTenant.setWebpayEnv("LIVE");
+
         Order order = sampleOrder(orderId, owner, null);
         PaymentTransaction tx = order.getPaymentTransactions().getFirst();
 
-        when(orderRepository.findDetailedById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.findDetailedByIdAndTenantId(orderId, 1L)).thenReturn(Optional.of(order));
         when(paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)).thenReturn(Optional.of(tx));
-        when(webpayGatewayClient.create(eq("ORD-2026-ABC123"), anyString(), eq(84990), anyString()))
-            .thenReturn(new WebpayGatewayClient.WebpayCreateResult("tok_ws_123", "https://webpay3gint.transbank.cl/form"));
+        when(tenantRepository.findById(1L)).thenReturn(Optional.of(customTenant));
+        when(webpayGatewayClient.create(
+            eq("ORD-2026-ABC123"),
+            anyString(),
+            eq(84990),
+            anyString(),
+            eq(new WebpayCredentials("597099999999", "TENANT_SECRET_API_KEY", IntegrationType.LIVE))
+        )).thenReturn(new WebpayGatewayClient.WebpayCreateResult("tok_ws_123", "https://webpay3g.transbank.cl/form"));
 
         WebpayInitResponse res = paymentService.initWebpay(orderId, new SecurityUser(owner), null);
 
         assertThat(res.tokenWs()).isEqualTo("tok_ws_123");
-        assertThat(res.url()).isEqualTo("https://webpay3gint.transbank.cl/form");
+        assertThat(res.url()).isEqualTo("https://webpay3g.transbank.cl/form");
         assertThat(tx.getWebpayToken()).isEqualTo("tok_ws_123");
         verify(paymentTransactionRepository).save(tx);
     }
@@ -168,10 +198,12 @@ class PaymentServiceWebpayTest {
 
         when(paymentTransactionRepository.findByWebpayTokenForUpdate("tok_ws_ok")).thenReturn(Optional.of(tx));
         when(orderRepository.findDetailedById(orderId)).thenReturn(Optional.of(order));
-        when(webpayGatewayClient.commit("tok_ws_ok")).thenReturn(new WebpayGatewayClient.WebpayCommitResult(
-            true, "AUTHORIZED", 0, "ORD-2026-ABC123", "sess1", 84990,
-            "1213", "VD", 0, "6623", "2026-05-04T15:05:00.000Z"
-        ));
+        when(tenantRepository.findById(1L)).thenReturn(Optional.empty());
+        when(webpayGatewayClient.commit(eq("tok_ws_ok"), any(WebpayCredentials.class)))
+            .thenReturn(new WebpayGatewayClient.WebpayCommitResult(
+                true, "AUTHORIZED", 0, "ORD-2026-ABC123", "sess1", 84990,
+                "1213", "VD", 0, "6623", "2026-05-04T15:05:00.000Z"
+            ));
 
         WebpayCommitResponse first = paymentService.commitWebpay(new WebpayCommitRequest("tok_ws_ok", null, null, null));
         assertThat(first.approved()).isTrue();
@@ -179,10 +211,9 @@ class PaymentServiceWebpayTest {
         assertThat(first.orderStatus()).isEqualTo(OrderStatus.CONFIRMED);
         verify(inventoryService, times(1)).reserveOrderStock(order);
 
-        // Replay del mismo token_ws no vuelve a llamar a Transbank ni descuenta stock por segunda vez
         WebpayCommitResponse replay = paymentService.commitWebpay(new WebpayCommitRequest("tok_ws_ok", null, null, null));
         assertThat(replay.approved()).isTrue();
-        verify(webpayGatewayClient, times(1)).commit("tok_ws_ok");
+        verify(webpayGatewayClient, times(1)).commit(eq("tok_ws_ok"), any(WebpayCredentials.class));
         verify(inventoryService, times(1)).reserveOrderStock(order);
     }
 
@@ -195,10 +226,12 @@ class PaymentServiceWebpayTest {
 
         when(paymentTransactionRepository.findByWebpayTokenForUpdate("tok_ws_tampered_amount")).thenReturn(Optional.of(tx));
         when(orderRepository.findDetailedById(orderId)).thenReturn(Optional.of(order));
-        when(webpayGatewayClient.commit("tok_ws_tampered_amount")).thenReturn(new WebpayGatewayClient.WebpayCommitResult(
-            true, "AUTHORIZED", 0, "ORD-2026-ABC123", "sess1", 1000,
-            "1213", "VD", 0, "6623", "2026-05-04T15:05:00.000Z"
-        ));
+        when(tenantRepository.findById(1L)).thenReturn(Optional.empty());
+        when(webpayGatewayClient.commit(eq("tok_ws_tampered_amount"), any(WebpayCredentials.class)))
+            .thenReturn(new WebpayGatewayClient.WebpayCommitResult(
+                true, "AUTHORIZED", 0, "ORD-2026-ABC123", "sess1", 1000,
+                "1213", "VD", 0, "6623", "2026-05-04T15:05:00.000Z"
+            ));
 
         WebpayCommitResponse res = paymentService.commitWebpay(new WebpayCommitRequest("tok_ws_tampered_amount", null, null, null));
 
@@ -217,10 +250,12 @@ class PaymentServiceWebpayTest {
 
         when(paymentTransactionRepository.findByWebpayTokenForUpdate("tok_ws_fail")).thenReturn(Optional.of(tx));
         when(orderRepository.findDetailedById(orderId)).thenReturn(Optional.of(order));
-        when(webpayGatewayClient.commit("tok_ws_fail")).thenReturn(new WebpayGatewayClient.WebpayCommitResult(
-            false, "FAILED", -1, "ORD-2026-ABC123", "sess1", 84990,
-            null, "VN", 0, "6623", "2026-05-04T15:05:00.000Z"
-        ));
+        when(tenantRepository.findById(1L)).thenReturn(Optional.empty());
+        when(webpayGatewayClient.commit(eq("tok_ws_fail"), any(WebpayCredentials.class)))
+            .thenReturn(new WebpayGatewayClient.WebpayCommitResult(
+                false, "FAILED", -1, "ORD-2026-ABC123", "sess1", 84990,
+                null, "VN", 0, "6623", "2026-05-04T15:05:00.000Z"
+            ));
 
         WebpayCommitResponse res = paymentService.commitWebpay(new WebpayCommitRequest("tok_ws_fail", null, null, null));
 
@@ -246,7 +281,7 @@ class PaymentServiceWebpayTest {
         assertThat(res.approved()).isFalse();
         assertThat(res.paymentStatus()).isEqualTo(PaymentStatus.REJECTED);
         assertThat(res.orderStatus()).isEqualTo(OrderStatus.CANCELLED);
-        verify(webpayGatewayClient, never()).commit(any());
+        verify(webpayGatewayClient, never()).commit(any(), any());
         verify(inventoryService, never()).reserveOrderStock(any());
     }
 }

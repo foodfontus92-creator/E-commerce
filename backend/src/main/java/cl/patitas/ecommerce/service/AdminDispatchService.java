@@ -19,6 +19,7 @@ import cl.patitas.ecommerce.repository.PaymentTransactionRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.ProductVariantRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
+import cl.patitas.ecommerce.security.TenantContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,18 +73,22 @@ public class AdminDispatchService {
 
     @Transactional(readOnly = true)
     public List<ProductResponse> listAllProducts() {
-        return productRepository.findAll().stream()
+        Long tenantId = TenantContext.requireTenantId();
+        return productRepository.findAllByTenantIdOrderByNameAsc(tenantId).stream()
             .map(dtoMapper::toProductResponse)
             .toList();
     }
 
     @Transactional
     public ProductResponse createProduct(ProductUpsertRequest request) {
-        if (productRepository.existsBySlug(request.slug().trim())) {
-            throw new BusinessValidationException("Ya existe un producto con el slug: " + request.slug());
+        Long tenantId = TenantContext.requireTenantId();
+        String cleanSlug = inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT);
+        if (productRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
+            throw new BusinessValidationException("Ya existe un producto con el slug: " + cleanSlug);
         }
 
         Product product = new Product();
+        product.setTenantId(tenantId);
         applyProductFields(product, request);
 
         if (request.variants() != null) {
@@ -103,11 +108,12 @@ public class AdminDispatchService {
 
     @Transactional
     public ProductResponse updateProduct(UUID productId, ProductUpsertRequest request) {
-        Product product = productRepository.findWithVariantsById(productId)
+        Long tenantId = TenantContext.requireTenantId();
+        Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
 
-        String newSlug = request.slug().trim();
-        if (!product.getSlug().equals(newSlug) && productRepository.existsBySlug(newSlug)) {
+        String newSlug = inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT);
+        if (!product.getSlug().equals(newSlug) && productRepository.existsByTenantIdAndSlug(tenantId, newSlug)) {
             throw new BusinessValidationException("El slug ya está en uso: " + newSlug);
         }
 
@@ -118,7 +124,8 @@ public class AdminDispatchService {
 
     @Transactional
     public void deleteProduct(UUID productId) {
-        Product product = productRepository.findById(productId)
+        Long tenantId = TenantContext.requireTenantId();
+        Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
         product.setActive(false);
         productRepository.save(product);
@@ -126,7 +133,8 @@ public class AdminDispatchService {
 
     @Transactional
     public ProductVariantResponse addVariant(UUID productId, VariantUpsertRequest request) {
-        Product product = productRepository.findWithVariantsById(productId)
+        Long tenantId = TenantContext.requireTenantId();
+        Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
         if (variantRepository.existsBySku(request.sku().trim())) {
             throw new BusinessValidationException("El SKU ya existe: " + request.sku());
@@ -141,10 +149,12 @@ public class AdminDispatchService {
 
     @Transactional
     public ProductVariantResponse updateVariant(UUID variantId, VariantUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
         ProductVariant variant = variantRepository.findById(variantId)
+            .filter(v -> tenantId.equals(v.getProduct().getTenantId()))
             .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada."));
 
-        String newSku = request.sku().trim();
+        String newSku = inputSanitizer.sanitizePlainText(request.sku()).toUpperCase(Locale.ROOT);
         if (!variant.getSku().equals(newSku) && variantRepository.existsBySku(newSku)) {
             throw new BusinessValidationException("El SKU ya existe: " + newSku);
         }
@@ -156,14 +166,16 @@ public class AdminDispatchService {
 
     @Transactional(readOnly = true)
     public List<OrderResponse> listAllOrders() {
-        return orderRepository.findAllByOrderByCreatedAtDesc().stream()
+        Long tenantId = TenantContext.requireTenantId();
+        return orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId).stream()
             .map(dtoMapper::toOrderResponse)
             .toList();
     }
 
     @Transactional
     public OrderResponse updateOrderStatus(UUID orderId, UpdateOrderStatusRequest request) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         order.setOrderStatus(request.orderStatus());
         Order saved = orderRepository.save(order);
@@ -172,7 +184,8 @@ public class AdminDispatchService {
 
     @Transactional
     public OrderResponse approveBankTransfer(UUID orderId) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada."));
@@ -201,7 +214,8 @@ public class AdminDispatchService {
 
     @Transactional
     public OrderResponse rejectBankTransfer(UUID orderId) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada."));
@@ -221,11 +235,12 @@ public class AdminDispatchService {
 
     @Transactional(readOnly = true)
     public DispatchRouteResponse generateDispatchRoutes(LocalDate fromDate, LocalDate toDate) {
+        Long tenantId = TenantContext.requireTenantId();
         LocalDate today = ZonedDateTime.now(clock).withZoneSameInstant(ClockConfig.SANTIAGO_ZONE).toLocalDate();
         LocalDate effectiveFrom = fromDate != null ? fromDate : today;
         LocalDate effectiveTo = toDate != null ? toDate : effectiveFrom.plusDays(14);
 
-        List<Order> deliveryOrders = orderRepository.findDeliveryOrdersInRange(effectiveFrom, effectiveTo);
+        List<Order> deliveryOrders = orderRepository.findDeliveryOrdersInRange(tenantId, effectiveFrom, effectiveTo);
 
         Map<LocalDate, List<Order>> groupedByDate = deliveryOrders.stream()
             .filter(o -> DeliverySlotService.DELIVERY_DAYS.contains(o.getScheduledDeliveryDate().getDayOfWeek()))

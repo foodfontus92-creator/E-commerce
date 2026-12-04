@@ -68,12 +68,15 @@ class SecurityHardeningIntegrationTest {
     @Autowired
     private SubscriptionRepository subscriptionRepository;
     @Autowired
+    private TenantRepository tenantRepository;
+    @Autowired
     private PasswordEncoder passwordEncoder;
     @Autowired
     private RateLimitingFilter rateLimitingFilter;
     @Autowired
     private TokenBlacklistService tokenBlacklistService;
 
+    private Long patitasTenantId;
     private User customerA;
     private User customerB;
     private User adminUser;
@@ -89,11 +92,21 @@ class SecurityHardeningIntegrationTest {
         productRepository.deleteAll();
         userRepository.deleteAll();
 
+        Tenant patitas = tenantRepository.findBySlugIgnoreCase("patitas").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("patitas");
+            t.setName("Patitas Pet Shop");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+        patitasTenantId = patitas.getId();
+
         customerA = saveUser("Cliente A", "a@test.cl", "ClienteStrong2026!", Role.ROLE_CUSTOMER);
         customerB = saveUser("Cliente B", "b@test.cl", "ClienteStrong2026!", Role.ROLE_CUSTOMER);
         adminUser = saveUser("Admin Sec", "adminsec@test.cl", "AdminStrong2026!", Role.ROLE_ADMIN);
 
         Product product = new Product();
+        product.setTenantId(patitasTenantId);
         product.setName("Orijen Adulto");
         product.setSlug("orijen-sec-test");
         product.setDescription("Alimento natural para perro adulto.");
@@ -116,6 +129,7 @@ class SecurityHardeningIntegrationTest {
         variantId = saved.getVariants().getFirst().getId();
 
         Subscription subA = new Subscription();
+        subA.setTenantId(patitasTenantId);
         subA.setUser(customerA);
         subA.setVariant(saved.getVariants().getFirst());
         subA.setFrequencyDays(30);
@@ -127,6 +141,7 @@ class SecurityHardeningIntegrationTest {
 
     private User saveUser(String name, String email, String rawPass, Role role) {
         User u = new User();
+        u.setTenantId(patitasTenantId);
         u.setFullName(name);
         u.setEmail(email);
         u.setPasswordHash(passwordEncoder.encode(rawPass));

@@ -13,6 +13,7 @@ import java.util.UUID;
 public class SecurityUser implements UserDetails {
 
     private final UUID id;
+    private final Long tenantId;
     private final String email;
     private final String passwordHash;
     private final String fullName;
@@ -20,6 +21,7 @@ public class SecurityUser implements UserDetails {
 
     public SecurityUser(User user) {
         this.id = user.getId();
+        this.tenantId = user.getTenantId();
         this.email = user.getEmail();
         this.passwordHash = user.getPasswordHash();
         this.fullName = user.getFullName();
@@ -28,6 +30,10 @@ public class SecurityUser implements UserDetails {
 
     public UUID getId() {
         return id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
     }
 
     public String getFullName() {

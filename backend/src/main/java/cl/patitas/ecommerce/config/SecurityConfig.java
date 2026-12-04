@@ -2,6 +2,7 @@ package cl.patitas.ecommerce.config;
 
 import cl.patitas.ecommerce.security.JwtAuthenticationFilter;
 import cl.patitas.ecommerce.security.RateLimitingFilter;
+import cl.patitas.ecommerce.security.TenantResolverFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,15 +45,18 @@ public class SecurityConfig {
             + "object-src 'none'; "
             + "base-uri 'self'";
 
+    private final TenantResolverFilter tenantResolverFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RateLimitingFilter rateLimitingFilter;
     private final List<String> allowedOrigins;
 
     public SecurityConfig(
+        TenantResolverFilter tenantResolverFilter,
         JwtAuthenticationFilter jwtAuthenticationFilter,
         RateLimitingFilter rateLimitingFilter,
         @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOriginsCsv
     ) {
+        this.tenantResolverFilter = tenantResolverFilter;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.rateLimitingFilter = rateLimitingFilter;
         this.allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
@@ -93,16 +97,19 @@ public class SecurityConfig {
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/delivery-slots/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/storefront/config").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/orders").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/my-orders").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/{orderNumber}").permitAll()
                 .requestMatchers("/api/v1/payments/**").permitAll()
+                .requestMatchers("/api/v1/superadmin/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/subscriptions/**", "/api/v1/auth/me").authenticated()
                 .anyRequest().authenticated()
             )
-            .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(rateLimitingFilter, JwtAuthenticationFilter.class)
+            .addFilterBefore(tenantResolverFilter, RateLimitingFilter.class);
 
         return http.build();
     }
@@ -110,9 +117,20 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(allowedOrigins);
+        java.util.List<String> patterns = new java.util.ArrayList<>(allowedOrigins);
+        if (!patterns.contains("https://*.tienda.fodtech.cl")) {
+            patterns.add("https://*.tienda.fodtech.cl");
+        }
+        config.setAllowedOriginPatterns(patterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Content-Type", "Accept", "X-Requested-With", "Origin", "Authorization"));
+        config.setAllowedHeaders(List.of(
+            "Content-Type",
+            "Accept",
+            "X-Requested-With",
+            "Origin",
+            "Authorization",
+            "X-Tenant-Slug"
+        ));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

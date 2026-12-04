@@ -1,0 +1,89 @@
+import axios from 'axios';
+import { create } from 'zustand';
+import { api, extractErrorMessage } from '../lib/api';
+import { resolveTenantSlug } from '../lib/tenant';
+import type { StorefrontConfig } from '../types/api';
+
+const DEFAULT_PRIMARY_COLOR = '#4A6B5D';
+
+interface TenantState {
+  slug: string;
+  name: string;
+  whatsappNumber: string | null;
+  primaryColor: string;
+  logoUrl: string | null;
+  loading: boolean;
+  loaded: boolean;
+  error: string | null;
+  errorStatus: number | null;
+  fetchStorefrontConfig: () => Promise<void>;
+}
+
+function applyThemePrimaryColor(color: string) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--color-primary', color);
+  }
+}
+
+export const useTenantStore = create<TenantState>()((set) => ({
+  slug: resolveTenantSlug(),
+  name: '',
+  whatsappNumber: null,
+  primaryColor: DEFAULT_PRIMARY_COLOR,
+  logoUrl: null,
+  loading: true,
+  loaded: false,
+  error: null,
+  errorStatus: null,
+
+  fetchStorefrontConfig: async () => {
+    const activeSlug = resolveTenantSlug();
+    set({ slug: activeSlug, loading: true, error: null, errorStatus: null });
+
+    try {
+      const { data } = await api.get<StorefrontConfig>('/storefront/config');
+      const primaryColor = data.primaryColor || DEFAULT_PRIMARY_COLOR;
+
+      if (typeof document !== 'undefined') {
+        document.title = data.name;
+      }
+      applyThemePrimaryColor(primaryColor);
+
+      set({
+        slug: data.slug || activeSlug,
+        name: data.name,
+        whatsappNumber: data.whatsappNumber,
+        primaryColor,
+        logoUrl: data.logoUrl,
+        loading: false,
+        loaded: true,
+        error: null,
+        errorStatus: null,
+      });
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? (err.response?.status ?? null) : null;
+      let message = extractErrorMessage(err, 'No pudimos cargar la configuración de la tienda.');
+
+      if (status === 404) {
+        message = `La tienda "${activeSlug}" no existe o no está disponible.`;
+        if (typeof document !== 'undefined') {
+          document.title = 'Tienda no encontrada';
+        }
+      } else if (status === 403) {
+        message = 'Esta tienda se encuentra temporalmente suspendida.';
+        if (typeof document !== 'undefined') {
+          document.title = 'Tienda suspendida';
+        }
+      }
+
+      applyThemePrimaryColor(DEFAULT_PRIMARY_COLOR);
+      set({
+        slug: activeSlug,
+        loading: false,
+        loaded: true,
+        error: message,
+        errorStatus: status,
+      });
+    }
+  },
+}));

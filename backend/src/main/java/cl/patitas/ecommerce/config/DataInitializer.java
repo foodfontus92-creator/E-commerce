@@ -2,12 +2,14 @@ package cl.patitas.ecommerce.config;
 
 import cl.patitas.ecommerce.domain.entity.Product;
 import cl.patitas.ecommerce.domain.entity.ProductVariant;
+import cl.patitas.ecommerce.domain.entity.Tenant;
 import cl.patitas.ecommerce.domain.entity.User;
 import cl.patitas.ecommerce.domain.enums.FoodType;
 import cl.patitas.ecommerce.domain.enums.LifeStage;
 import cl.patitas.ecommerce.domain.enums.PetType;
 import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.repository.ProductRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.repository.UserRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,15 +26,18 @@ import java.util.List;
 @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = false)
 public class DataInitializer implements CommandLineRunner {
 
+    private final TenantRepository tenantRepository;
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
     private final PasswordEncoder passwordEncoder;
 
     public DataInitializer(
+        TenantRepository tenantRepository,
         UserRepository userRepository,
         ProductRepository productRepository,
         PasswordEncoder passwordEncoder
     ) {
+        this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.productRepository = productRepository;
         this.passwordEncoder = passwordEncoder;
@@ -41,13 +46,30 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        seedUsers();
-        seedProducts();
+        Tenant patitasTenant = ensureDefaultTenant();
+        seedUsers(patitasTenant.getId());
+        seedProducts(patitasTenant.getId());
     }
 
-    private void seedUsers() {
-        if (!userRepository.existsByEmailIgnoreCase("admin@patitascl.cl")) {
+    private Tenant ensureDefaultTenant() {
+        return tenantRepository.findBySlugIgnoreCase("patitas")
+            .orElseGet(() -> {
+                Tenant t = new Tenant();
+                t.setSlug("patitas");
+                t.setName("Patitas Pet Shop");
+                t.setWhatsappNumber("+56987654321");
+                t.setPrimaryColor("#4A6B5D");
+                t.setActive(true);
+                t.setPlan("PRO");
+                t.setWebpayEnv("TEST");
+                return tenantRepository.save(t);
+            });
+    }
+
+    private void seedUsers(Long tenantId) {
+        if (!userRepository.existsByTenantIdAndEmailIgnoreCase(tenantId, "admin@patitascl.cl")) {
             User admin = new User();
+            admin.setTenantId(tenantId);
             admin.setFullName("Camila Rojas (Admin)");
             admin.setEmail("admin@patitascl.cl");
             admin.setPasswordHash(passwordEncoder.encode("AdminPatitas2026!"));
@@ -58,8 +80,9 @@ public class DataInitializer implements CommandLineRunner {
             userRepository.save(admin);
         }
 
-        if (!userRepository.existsByEmailIgnoreCase("cliente@patitascl.cl")) {
+        if (!userRepository.existsByTenantIdAndEmailIgnoreCase(tenantId, "cliente@patitascl.cl")) {
             User customer = new User();
+            customer.setTenantId(tenantId);
             customer.setFullName("Matías González");
             customer.setEmail("cliente@patitascl.cl");
             customer.setPasswordHash(passwordEncoder.encode("ClientePatitas2026!"));
@@ -69,15 +92,27 @@ public class DataInitializer implements CommandLineRunner {
             customer.setCommune("Ñuñoa");
             userRepository.save(customer);
         }
+
+        if (userRepository.findFirstByEmailIgnoreCaseAndRole("superadmin@fodtech.cl", Role.ROLE_SUPER_ADMIN).isEmpty()) {
+            User superAdmin = new User();
+            superAdmin.setTenantId(tenantId);
+            superAdmin.setFullName("Fodtech Platform SuperAdmin");
+            superAdmin.setEmail("superadmin@fodtech.cl");
+            superAdmin.setPasswordHash(passwordEncoder.encode("SuperAdminFodtech2026!"));
+            superAdmin.setPhoneWhatsapp("+56987654321");
+            superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+            userRepository.save(superAdmin);
+        }
     }
 
-    private void seedProducts() {
-        if (productRepository.count() > 0) {
+    private void seedProducts(Long tenantId) {
+        if (productRepository.countByTenantId(tenantId) > 0) {
             return;
         }
 
         List<Product> catalog = List.of(
             buildProduct(
+                tenantId,
                 "Orijen Original Adulto Libre de Granos",
                 "orijen-original-adulto",
                 "Nutrición biológicamente apropiada con 85% ingredientes animales frescos de pollo, pavo y pescados silvestres. Ideal para mantener musculatura y pelaje brillante.",
@@ -90,6 +125,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Acana Puppy & Junior Pollo y Pescado",
                 "acana-puppy-junior",
                 "Fórmula rica en proteínas y DHA natural para cachorros en crecimiento. Sin colorantes ni preservantes artificiales, con probióticos para digestión sensible.",
@@ -102,6 +138,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Bravery Salmón Senior Razas Medianas y Grandes",
                 "bravery-salmon-senior",
                 "Alimento hipoalergénico monoproteico de salmón con condroitina y glucosamina para proteger articulaciones de perros mayores de 7 años.",
@@ -114,6 +151,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Dieta BARF Natural Vacuno y Zapallo (Congelado)",
                 "barf-vacuno-zapallo-perro",
                 "Medallones crudos biológicamente equilibrados (70% carne magra de vacuno, 15% hueso carnoso molido, 15% vegetales chilenos). Despacho en cadena de frío.",
@@ -125,6 +163,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "N&D Prime Gato Adulto Pollo y Granada",
                 "nd-prime-gato-pollo-granada",
                 "Alimento súper premium italiano libre de cereales para gatos adultos y esterilizados. Controla pH urinario y reduce bolas de pelo.",
@@ -137,6 +176,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Royal Canin Kitten Instintivo en Salsa (Pack)",
                 "royal-canin-kitten-humedo",
                 "Sobres húmedos en trocitos tiernos formulados para gatitos de 4 a 12 meses. Favorece la hidratación diaria y refuerza defensas naturales.",
@@ -148,6 +188,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Leonardo Senior Pato y Chía Gato +10 Años",
                 "leonardo-senior-gato-pato",
                 "Receta alemana reducida en fósforo y sodio para cuidar la función renal de gatos senior, enriquecida con krill antártico y semillas de chía.",
@@ -159,6 +200,7 @@ public class DataInitializer implements CommandLineRunner {
                 )
             ),
             buildProduct(
+                tenantId,
                 "Snacks Liofilizados de Salmón Austral (Perro y Gato)",
                 "snacks-liofilizados-salmon",
                 "100% filete de salmón chileno liofilizado en cubos crocantes. Premio natural alto en Omega-3 sin harinas ni sal añadida.",
@@ -175,6 +217,7 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private Product buildProduct(
+        Long tenantId,
         String name,
         String slug,
         String description,
@@ -186,6 +229,7 @@ public class DataInitializer implements CommandLineRunner {
         List<ProductVariant> variants
     ) {
         Product p = new Product();
+        p.setTenantId(tenantId);
         p.setName(name);
         p.setSlug(slug);
         p.setDescription(description);

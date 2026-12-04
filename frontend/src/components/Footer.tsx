@@ -1,18 +1,36 @@
 import { MapPin, Clock, CreditCard, MessageCircle } from 'lucide-react';
 import { STORE_WHATSAPP } from '../lib/api';
+import { useTenantStore } from '../store/useTenantStore';
+import { getStoreInitials, normalizeWhatsappDigits } from '../lib/tenant';
 
 export function Footer() {
-  const cleanPhone = STORE_WHATSAPP.replace(/\D/g, '');
+  const storeName = useTenantStore((s) => s.name) || 'Tienda Online';
+  const logoUrl = useTenantStore((s) => s.logoUrl);
+  const primaryColor = useTenantStore((s) => s.primaryColor);
+  const whatsappNumber = useTenantStore((s) => s.whatsappNumber);
+  const cleanPhone = normalizeWhatsappDigits(whatsappNumber, STORE_WHATSAPP);
+  const brandBgStyle = { backgroundColor: primaryColor || 'var(--color-primary)' };
 
   return (
     <footer id="reglas-despacho" className="mt-16 border-t border-sage-200 bg-sand/70">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sage-500 text-sm text-white">
-              🐾
-            </span>
-            <h3 className="text-base font-extrabold text-ink">Patitas & Nutrición Chile</h3>
+          <div className="flex items-center gap-2.5">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={storeName}
+                className="h-8 w-8 rounded-xl border border-sage-200 bg-white object-cover"
+              />
+            ) : (
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-extrabold text-white"
+                style={brandBgStyle}
+              >
+                {getStoreInitials(storeName)}
+              </span>
+            )}
+            <h3 className="text-base font-extrabold text-ink">{storeName}</h3>
           </div>
           <p className="mt-3 text-sm leading-relaxed text-ink/75">
             Nutrición natural, súper premium y dieta BARF para perros y gatos en Santiago.
@@ -47,11 +65,12 @@ export function Footer() {
           </p>
           <a
             href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-              'Hola Patitas & Nutrición, necesito asesoría nutricional para mi mascota 🐾'
+              `Hola ${storeName}, necesito asesoría nutricional para mi mascota 🐾`
             )}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl bg-sage-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-sage-600"
+            style={brandBgStyle}
+            className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
           >
             <MessageCircle className="h-4 w-4" />
             Hablar por WhatsApp
@@ -60,7 +79,7 @@ export function Footer() {
       </div>
 
       <div className="border-t border-sage-200/80 py-4 text-center text-xs text-ink/60">
-        © {new Date().getFullYear()} Patitas & Nutrición SpA · Santiago, Chile.
+        © {new Date().getFullYear()} {storeName} · Santiago, Chile.
       </div>
     </footer>
   );

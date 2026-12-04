@@ -1,4 +1,4 @@
-export type Role = 'ROLE_CUSTOMER' | 'ROLE_ADMIN';
+export type Role = 'ROLE_CUSTOMER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
 export type PetType = 'DOG' | 'CAT';
 export type LifeStage = 'PUPPY' | 'ADULT' | 'SENIOR';
 export type FoodType = 'DRY' | 'WET' | 'BARF' | 'SNACKS';
@@ -244,4 +244,64 @@ export interface ApiErrorBody {
   message: string;
   path: string;
   fieldErrors?: Record<string, string>;
+}
+
+export type TenantPlan = 'BASIC' | 'PRO' | 'ENTERPRISE';
+export type WebpayEnv = 'TEST' | 'LIVE';
+
+export interface StorefrontConfig {
+  slug: string;
+  name: string;
+  whatsappNumber: string | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+}
+
+export interface TenantSummary {
+  id: number;
+  slug: string;
+  name: string;
+  customDomain: string | null;
+  whatsappNumber: string | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+  active: boolean;
+  plan: string;
+  webpayEnv: string | null;
+  hasCustomWebpayCredentials: boolean;
+  createdAt: string;
+}
+
+export interface CreateTenantPayload {
+  slug: string;
+  name: string;
+  customDomain?: string;
+  whatsappNumber?: string;
+  primaryColor?: string;
+  logoUrl?: string;
+  plan?: TenantPlan;
+  webpayCommerceCode?: string;
+  webpayApiKey?: string;
+  webpayEnv?: WebpayEnv;
+  adminFullName: string;
+  adminEmail: string;
+  adminPassword: string;
+  adminPhoneWhatsapp: string;
+}
+
+export interface UpdateTenantPayload {
+  name?: string;
+  customDomain?: string;
+  whatsappNumber?: string;
+  primaryColor?: string;
+  logoUrl?: string;
+  plan?: TenantPlan;
+  active?: boolean;
+  webpayCommerceCode?: string;
+  webpayApiKey?: string;
+  webpayEnv?: WebpayEnv;
+}
+
+export interface UpdateTenantStatusPayload {
+  active: boolean;
 }

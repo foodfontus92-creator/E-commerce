@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, LogIn, UserPlus } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { extractErrorMessage } from '../lib/api';
@@ -7,6 +7,7 @@ import { RM_COMMUNES, isValidChileanWhatsapp } from '../lib/format';
 
 export function AuthPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const login = useAuthStore((s) => s.login);
   const register = useAuthStore((s) => s.register);
 
@@ -27,7 +28,16 @@ export function AuthPage() {
     try {
       if (mode === 'login') {
         const user = await login(email, password);
-        navigate(user.role === 'ROLE_ADMIN' ? '/admin' : '/account');
+        const redirectTarget = searchParams.get('redirect');
+        if (redirectTarget && redirectTarget.startsWith('/')) {
+          navigate(redirectTarget);
+        } else if (user.role === 'ROLE_SUPER_ADMIN') {
+          navigate('/superadmin');
+        } else if (user.role === 'ROLE_ADMIN') {
+          navigate('/admin');
+        } else {
+          navigate('/account');
+        }
       } else {
         if (!isValidChileanWhatsapp(phoneWhatsapp)) {
           setError('El WhatsApp debe tener formato +569XXXXXXXX.');
@@ -189,7 +199,8 @@ export function AuthPage() {
         <div className="mt-6 rounded-2xl border border-sage-100 bg-oat p-3.5 text-[11px] text-ink/70">
           <p className="font-bold text-ink">Cuentas de prueba (Seed):</p>
           <p className="mt-1">Cliente: cliente@patitascl.cl / ClientePatitas2026!</p>
-          <p>Admin: admin@patitascl.cl / AdminPatitas2026!</p>
+          <p>Admin tienda: admin@patitascl.cl / AdminPatitas2026!</p>
+          <p>SuperAdmin SaaS: superadmin@fodtech.cl / SuperAdminFodtech2026!</p>
         </div>
       </div>
     </div>

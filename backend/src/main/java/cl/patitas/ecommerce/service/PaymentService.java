@@ -4,6 +4,7 @@ import cl.patitas.ecommerce.config.StoreProperties;
 import cl.patitas.ecommerce.config.WebpayProperties;
 import cl.patitas.ecommerce.domain.entity.Order;
 import cl.patitas.ecommerce.domain.entity.PaymentTransaction;
+import cl.patitas.ecommerce.domain.entity.Tenant;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PaymentMethod;
 import cl.patitas.ecommerce.domain.enums.PaymentStatus;
@@ -13,11 +14,15 @@ import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.PaymentTransactionRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.OrderOwnershipGuard;
 import cl.patitas.ecommerce.security.SecurityUser;
+import cl.patitas.ecommerce.security.TenantContext;
 import cl.patitas.ecommerce.service.ReceiptStorageService.LoadedReceipt;
 import cl.patitas.ecommerce.service.ReceiptStorageService.StoredReceipt;
+import cl.patitas.ecommerce.service.WebpayGatewayClient.WebpayCredentials;
+import cl.transbank.common.IntegrationType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -36,6 +41,7 @@ public class PaymentService {
 
     private final OrderRepository orderRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
+    private final TenantRepository tenantRepository;
     private final WebpayGatewayClient webpayGatewayClient;
     private final WebpayProperties webpayProperties;
     private final StoreProperties storeProperties;
@@ -50,6 +56,7 @@ public class PaymentService {
     public PaymentService(
         OrderRepository orderRepository,
         PaymentTransactionRepository paymentTransactionRepository,
+        TenantRepository tenantRepository,
         WebpayGatewayClient webpayGatewayClient,
         WebpayProperties webpayProperties,
         StoreProperties storeProperties,
@@ -63,6 +70,7 @@ public class PaymentService {
     ) {
         this.orderRepository = orderRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
+        this.tenantRepository = tenantRepository;
         this.webpayGatewayClient = webpayGatewayClient;
         this.webpayProperties = webpayProperties;
         this.storeProperties = storeProperties;
@@ -77,7 +85,8 @@ public class PaymentService {
 
     @Transactional
     public WebpayInitResponse initWebpay(UUID orderId, SecurityUser currentUser, String guestOrderCookie) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -93,12 +102,14 @@ public class PaymentService {
 
         String buyOrder = order.getOrderNumber();
         String sessionId = order.getId().toString().replace("-", "");
+        WebpayCredentials credentials = resolveWebpayCredentials(order.getTenantId());
 
         WebpayGatewayClient.WebpayCreateResult result = webpayGatewayClient.create(
             buyOrder,
             sessionId,
             order.getTotalClp(),
-            webpayProperties.returnUrl()
+            webpayProperties.returnUrl(),
+            credentials
         );
 
         tx.setWebpayToken(result.token());
@@ -119,7 +130,11 @@ public class PaymentService {
         Order order = orderRepository.findDetailedById(tx.getOrder().getId())
             .orElseThrow(() -> new ResourceNotFoundException("Pedido asociado no encontrado."));
 
-        // Anti-replay e idempotencia: un token_ws ya procesado no vuelve a llamar a commit() ni descuenta stock
+        Long activeTenantId = TenantContext.getTenantId();
+        if (activeTenantId != null && !activeTenantId.equals(order.getTenantId())) {
+            throw new BusinessValidationException("El token de Webpay no corresponde a esta tienda.");
+        }
+
         if (tx.getStatus() == PaymentStatus.APPROVED || tx.getStatus() == PaymentStatus.REJECTED) {
             boolean alreadyApproved = tx.getStatus() == PaymentStatus.APPROVED;
             return new WebpayCommitResponse(
@@ -138,7 +153,8 @@ public class PaymentService {
             );
         }
 
-        WebpayGatewayClient.WebpayCommitResult commitResult = webpayGatewayClient.commit(request.tokenWs());
+        WebpayCredentials credentials = resolveWebpayCredentials(order.getTenantId());
+        WebpayGatewayClient.WebpayCommitResult commitResult = webpayGatewayClient.commit(request.tokenWs(), credentials);
         tx.setAuthorizationCode(commitResult.authorizationCode());
         tx.setPaymentTypeCode(commitResult.paymentTypeCode());
         tx.setInstallmentsNumber(commitResult.installmentsNumber());
@@ -206,7 +222,8 @@ public class PaymentService {
             tx = paymentTransactionRepository.findByWebpayTokenForUpdate(request.tbkToken()).orElse(null);
         }
         if (tx == null && request.tbkOrdenCompra() != null && !request.tbkOrdenCompra().isBlank()) {
-            Order byOrderNumber = orderRepository.findByOrderNumber(request.tbkOrdenCompra()).orElse(null);
+            Long tenantId = TenantContext.requireTenantId();
+            Order byOrderNumber = orderRepository.findByTenantIdAndOrderNumber(tenantId, request.tbkOrdenCompra()).orElse(null);
             if (byOrderNumber != null && !byOrderNumber.getPaymentTransactions().isEmpty()) {
                 tx = byOrderNumber.getPaymentTransactions().getFirst();
             }
@@ -248,7 +265,8 @@ public class PaymentService {
         SecurityUser currentUser,
         String guestOrderCookie
     ) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -273,7 +291,8 @@ public class PaymentService {
         SecurityUser currentUser,
         String guestOrderCookie
     ) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -298,7 +317,8 @@ public class PaymentService {
         SecurityUser currentUser,
         String guestOrderCookie
     ) {
-        Order order = orderRepository.findDetailedById(orderId)
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -314,7 +334,8 @@ public class PaymentService {
         SecurityUser currentUser,
         String guestOrderCookie
     ) {
-        Order order = orderRepository.findDetailedById(request.orderId())
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(request.orderId(), tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -347,7 +368,8 @@ public class PaymentService {
         SecurityUser currentUser,
         String guestOrderCookie
     ) {
-        Order order = orderRepository.findDetailedById(request.orderId())
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findDetailedByIdAndTenantId(request.orderId(), tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
 
@@ -387,6 +409,41 @@ public class PaymentService {
             storeProperties.accountRut(),
             storeProperties.accountEmail()
         );
+    }
+
+    private WebpayCredentials resolveWebpayCredentials(Long tenantId) {
+        if (tenantId == null) {
+            return new WebpayCredentials(
+                webpayProperties.commerceCode(),
+                webpayProperties.apiKey(),
+                webpayProperties.integrationType()
+            );
+        }
+
+        Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+        if (tenant == null) {
+            return new WebpayCredentials(
+                webpayProperties.commerceCode(),
+                webpayProperties.apiKey(),
+                webpayProperties.integrationType()
+            );
+        }
+
+        String commerceCode = hasText(tenant.getWebpayCommerceCode())
+            ? tenant.getWebpayCommerceCode()
+            : webpayProperties.commerceCode();
+        String apiKey = hasText(tenant.getWebpayApiKey())
+            ? tenant.getWebpayApiKey()
+            : webpayProperties.apiKey();
+        IntegrationType env = hasText(tenant.getWebpayEnv())
+            ? ("LIVE".equalsIgnoreCase(tenant.getWebpayEnv()) ? IntegrationType.LIVE : IntegrationType.TEST)
+            : webpayProperties.integrationType();
+
+        return new WebpayCredentials(commerceCode, apiKey, env);
+    }
+
+    private boolean hasText(String s) {
+        return s != null && !s.isBlank();
     }
 
     private OffsetDateTime parseTransbankDate(String rawDate) {

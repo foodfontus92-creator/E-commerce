@@ -7,6 +7,7 @@ import cl.patitas.ecommerce.dto.SubscriptionDtos.UpdateSubscriptionRequest;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.SubscriptionRepository;
 import cl.patitas.ecommerce.security.SecurityUser;
+import cl.patitas.ecommerce.security.TenantContext;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +28,8 @@ public class SubscriptionService {
 
     @Transactional(readOnly = true)
     public List<SubscriptionResponse> getMySubscriptions(UUID userId) {
-        return subscriptionRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+        Long tenantId = TenantContext.requireTenantId();
+        return subscriptionRepository.findByTenantIdAndUserIdOrderByCreatedAtDesc(tenantId, userId).stream()
             .map(dtoMapper::toSubscriptionResponse)
             .toList();
     }
@@ -38,11 +40,13 @@ public class SubscriptionService {
         SecurityUser currentUser,
         UpdateSubscriptionRequest request
     ) {
-        Subscription sub = subscriptionRepository.findById(subscriptionId)
+        Long tenantId = TenantContext.requireTenantId();
+        Subscription sub = subscriptionRepository.findByIdAndTenantId(subscriptionId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Suscripción no encontrada."));
 
+        boolean isSuperAdmin = currentUser != null && currentUser.getRole() == Role.ROLE_SUPER_ADMIN;
         boolean isAdmin = currentUser != null && currentUser.getRole() == Role.ROLE_ADMIN;
-        if (!isAdmin && (currentUser == null || !sub.getUser().getId().equals(currentUser.getId()))) {
+        if (!isSuperAdmin && !isAdmin && (currentUser == null || !sub.getUser().getId().equals(currentUser.getId()))) {
             throw new AccessDeniedException("No tienes permiso para modificar esta suscripción.");
         }
 

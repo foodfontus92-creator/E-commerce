@@ -14,7 +14,7 @@ import java.util.UUID;
 @Table(
     name = "subscriptions",
     indexes = {
-        @Index(name = "idx_subscriptions_user_id", columnList = "user_id"),
+        @Index(name = "idx_subscriptions_tenant_user", columnList = "tenant_id, user_id"),
         @Index(name = "idx_subscriptions_active_billing", columnList = "active, next_billing_date")
     }
 )
@@ -23,6 +23,9 @@ public class Subscription {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
@@ -55,6 +58,9 @@ public class Subscription {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
 
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }

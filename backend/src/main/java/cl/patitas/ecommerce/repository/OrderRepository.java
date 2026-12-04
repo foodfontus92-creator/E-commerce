@@ -16,19 +16,24 @@ import java.util.UUID;
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
-    Optional<Order> findByOrderNumber(String orderNumber);
+    Optional<Order> findByTenantIdAndOrderNumber(Long tenantId, String orderNumber);
 
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findDetailedById(@Param("id") UUID id);
 
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
-    List<Order> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    @Query("select o from Order o where o.id = :id and o.tenantId = :tenantId")
+    Optional<Order> findDetailedByIdAndTenantId(@Param("id") UUID id, @Param("tenantId") Long tenantId);
 
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
-    List<Order> findAllByOrderByCreatedAtDesc();
+    List<Order> findByTenantIdAndUserIdOrderByCreatedAtDesc(Long tenantId, UUID userId);
 
-    long countByDeliveryTypeAndScheduledDeliveryDateAndOrderStatusNot(
+    @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
+    List<Order> findAllByTenantIdOrderByCreatedAtDesc(Long tenantId);
+
+    long countByTenantIdAndDeliveryTypeAndScheduledDeliveryDateAndOrderStatusNot(
+        Long tenantId,
         DeliveryType deliveryType,
         LocalDate scheduledDeliveryDate,
         OrderStatus excludedStatus
@@ -37,12 +42,14 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
     @Query("""
         select o from Order o
-        where o.deliveryType = cl.patitas.ecommerce.domain.enums.DeliveryType.DELIVERY
+        where o.tenantId = :tenantId
+          and o.deliveryType = cl.patitas.ecommerce.domain.enums.DeliveryType.DELIVERY
           and o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.CANCELLED
           and o.scheduledDeliveryDate between :fromDate and :toDate
         order by o.scheduledDeliveryDate asc, o.commune asc, o.createdAt asc
     """)
     List<Order> findDeliveryOrdersInRange(
+        @Param("tenantId") Long tenantId,
         @Param("fromDate") LocalDate fromDate,
         @Param("toDate") LocalDate toDate
     );
