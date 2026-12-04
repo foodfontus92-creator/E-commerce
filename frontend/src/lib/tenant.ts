@@ -53,9 +53,9 @@ export function resolveTenantSlug(): string {
   }
 
   if (hostname.endsWith('.fodtech.cl')) {
-    const firstLabel = hostname.split('.')[0];
-    if (isValidSlug(firstLabel) && !RESERVED_SUBDOMAINS.has(firstLabel)) {
-      return firstLabel.toLowerCase();
+    const sub = hostname.slice(0, -'.fodtech.cl'.length);
+    if (!sub.includes('.') && isValidSlug(sub) && !RESERVED_SUBDOMAINS.has(sub)) {
+      return sub.toLowerCase();
     }
   }
 

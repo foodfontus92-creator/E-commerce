@@ -59,6 +59,11 @@ public class DataInitializer implements CommandLineRunner {
                 t.setName("Patitas Pet Shop");
                 t.setWhatsappNumber("+56987654321");
                 t.setPrimaryColor("#4A6B5D");
+                t.setTagline("Nutrición Real · Chile");
+                t.setAnnouncementBar("Despachos programados · Envío gratis sobre $45.000 CLP");
+                t.setHeroTitle("Nutrición real y fresca directo a su plato");
+                t.setHeroSubtitle("Alimento súper premium, dieta BARF congelada y snacks naturales para perros y gatos. Suscríbete mensualmente con hasta 15% de descuento y paga seguro con Webpay Plus.");
+                t.setHeroImageUrl("https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=900&q=80");
                 t.setActive(true);
                 t.setPlan("PRO");
                 t.setWebpayEnv("TEST");

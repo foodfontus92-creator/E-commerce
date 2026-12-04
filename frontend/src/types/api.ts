@@ -255,6 +255,11 @@ export interface StorefrontConfig {
   whatsappNumber: string | null;
   primaryColor: string | null;
   logoUrl: string | null;
+  tagline: string | null;
+  announcementBar: string | null;
+  heroTitle: string | null;
+  heroSubtitle: string | null;
+  heroImageUrl: string | null;
 }
 
 export interface TenantSummary {
@@ -265,10 +270,19 @@ export interface TenantSummary {
   whatsappNumber: string | null;
   primaryColor: string | null;
   logoUrl: string | null;
+  tagline: string | null;
+  announcementBar: string | null;
+  heroTitle: string | null;
+  heroSubtitle: string | null;
+  heroImageUrl: string | null;
   active: boolean;
   plan: string;
   webpayEnv: string | null;
   hasCustomWebpayCredentials: boolean;
+  monthlyFeeClp: number;
+  billingStatus: string;
+  nextBillingDate: string;
+  graceDays: number;
   productCount: number;
   orderCount: number;
   createdAt: string;
@@ -280,6 +294,9 @@ export interface PlatformMetrics {
   suspendedTenants: number;
   totalGlobalOrders: number;
   totalGrossRevenue: number;
+  monthlyRecurringRevenueClp: number;
+  overdueTenantsCount: number;
+  upcomingRenewalsCount: number;
   tenantsByPlan: Record<string, number>;
 }
 
@@ -290,7 +307,14 @@ export interface CreateTenantPayload {
   whatsappNumber?: string;
   primaryColor?: string;
   logoUrl?: string;
+  tagline?: string;
+  announcementBar?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroImageUrl?: string;
   plan?: TenantPlan;
+  monthlyFeeClp?: number;
+  graceDays?: number;
   webpayCommerceCode?: string;
   webpayApiKey?: string;
   webpayEnv?: WebpayEnv;
@@ -306,7 +330,16 @@ export interface UpdateTenantPayload {
   whatsappNumber?: string;
   primaryColor?: string;
   logoUrl?: string;
+  tagline?: string;
+  announcementBar?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroImageUrl?: string;
   plan?: TenantPlan;
+  monthlyFeeClp?: number;
+  billingStatus?: 'PAID' | 'PENDING' | 'OVERDUE';
+  nextBillingDate?: string;
+  graceDays?: number;
   active?: boolean;
   webpayCommerceCode?: string;
   webpayApiKey?: string;
@@ -325,4 +358,24 @@ export interface AdminPasswordResetResponse {
   tenantId: number;
   adminEmail: string;
   message: string;
+}
+
+export interface RecordTenantPaymentPayload {
+  amountClp: number;
+  paymentMethod: string;
+  referenceCode?: string;
+  monthsPaid: number;
+  notes?: string;
+}
+
+export interface TenantPayment {
+  id: number;
+  tenantId: number;
+  amountClp: number;
+  paymentMethod: string;
+  referenceCode: string | null;
+  periodStart: string;
+  periodEnd: string;
+  notes: string | null;
+  recordedAt: string;
 }

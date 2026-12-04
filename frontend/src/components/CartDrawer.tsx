@@ -1,10 +1,12 @@
 import { useNavigate } from 'react-router-dom';
-import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight } from 'lucide-react';
+import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight, ShoppingBag } from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/format';
 
 export function CartDrawer() {
   const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
   const {
     items,
     drawerOpen,
@@ -14,7 +16,8 @@ export function CartDrawer() {
     removeItem,
   } = useCartStore();
 
-  if (!drawerOpen) return null;
+  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  if (!drawerOpen || isAdminRole) return null;
 
   const totals = computeCartTotals(items);
   const progressPct = Math.min(
@@ -38,7 +41,7 @@ export function CartDrawer() {
         <div className="flex items-center justify-between border-b border-sage-200 bg-white px-5 py-4">
           <div>
             <h2 className="text-lg font-extrabold text-ink">Tu Carrito ({totals.itemCount})</h2>
-            <p className="text-xs text-ink/60">Despacho RM Lun, Mié y Vie</p>
+            <p className="text-xs text-ink/60">Revisa tu pedido antes de pagar</p>
           </div>
           <button
             type="button"
@@ -60,7 +63,7 @@ export function CartDrawer() {
                 <strong>{formatClp(totals.missingForFreeShippingClp)}</strong> para envío gratis
               </span>
             ) : (
-              <span>¡Tienes envío gratis a domicilio en Santiago!</span>
+              <span>¡Tienes envío gratis a domicilio!</span>
             )}
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-sage-200">
@@ -75,12 +78,12 @@ export function CartDrawer() {
         <div className="flex-1 space-y-3 overflow-y-auto p-5">
           {items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sand text-3xl">
-                🥣
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sand text-sage-600">
+                <ShoppingBag className="h-7 w-7" />
               </div>
               <p className="mt-4 text-base font-bold text-ink">Tu carrito está vacío</p>
               <p className="mt-1 text-xs text-ink/65">
-                Explora nuestro alimento natural para perros y gatos.
+                Explora el catálogo y agrega productos para continuar.
               </p>
             </div>
           ) : (

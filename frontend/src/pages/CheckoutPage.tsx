@@ -73,12 +73,33 @@ export function CheckoutPage() {
   const isStorePickup = deliveryType === 'STORE_PICKUP';
   const totals = computeCartTotals(items, isStorePickup);
 
+  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+
+  if (isAdminRole) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
+          <h1 className="text-xl font-extrabold text-ink">Modo Administración</h1>
+          <p className="mt-2 text-sm text-ink/70">
+            Las cuentas administrativas ({user.role}) no pueden realizar compras en la vitrina.
+          </p>
+          <Link
+            to={user.role === 'ROLE_SUPER_ADMIN' ? '/superadmin' : '/admin'}
+            className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
+          >
+            Ir al Panel de Control
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
         <h1 className="text-2xl font-extrabold text-ink">Tu carrito está vacío</h1>
         <p className="mt-2 text-sm text-ink/70">
-          Agrega alimento para tu perro o gato antes de pasar por caja.
+          Agrega productos del catálogo antes de pasar por caja.
         </p>
         <Link
           to="/"

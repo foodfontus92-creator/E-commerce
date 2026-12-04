@@ -3,6 +3,8 @@ package cl.patitas.ecommerce.domain.entity;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
@@ -53,9 +55,52 @@ public class Tenant {
     @Column(name = "webpay_env", length = 20)
     private String webpayEnv = "TEST";
 
+    @Column(name = "tagline", length = 120)
+    private String tagline;
+
+    @Column(name = "hero_title", length = 180)
+    private String heroTitle;
+
+    @Column(name = "hero_subtitle", columnDefinition = "TEXT")
+    private String heroSubtitle;
+
+    @Column(name = "hero_image_url", columnDefinition = "TEXT")
+    private String heroImageUrl;
+
+    @Column(name = "announcement_bar", length = 200)
+    private String announcementBar;
+
+    @Column(name = "monthly_fee_clp", nullable = false, precision = 12, scale = 2)
+    private BigDecimal monthlyFeeClp = new BigDecimal("29990.00");
+
+    @Column(name = "billing_status", nullable = false, length = 20)
+    private String billingStatus = "PAID";
+
+    @Column(name = "next_billing_date", nullable = false)
+    private LocalDate nextBillingDate = LocalDate.now().plusDays(30);
+
+    @Column(name = "grace_days", nullable = false)
+    private Integer graceDays = 3;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    @PrePersist
+    void ensureBillingDefaults() {
+        if (monthlyFeeClp == null) {
+            monthlyFeeClp = new BigDecimal("29990.00");
+        }
+        if (billingStatus == null || billingStatus.isBlank()) {
+            billingStatus = "PAID";
+        }
+        if (nextBillingDate == null) {
+            nextBillingDate = LocalDate.now().plusDays(30);
+        }
+        if (graceDays == null) {
+            graceDays = 3;
+        }
+    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -92,6 +137,33 @@ public class Tenant {
 
     public String getWebpayEnv() { return webpayEnv; }
     public void setWebpayEnv(String webpayEnv) { this.webpayEnv = webpayEnv; }
+
+    public String getTagline() { return tagline; }
+    public void setTagline(String tagline) { this.tagline = tagline; }
+
+    public String getHeroTitle() { return heroTitle; }
+    public void setHeroTitle(String heroTitle) { this.heroTitle = heroTitle; }
+
+    public String getHeroSubtitle() { return heroSubtitle; }
+    public void setHeroSubtitle(String heroSubtitle) { this.heroSubtitle = heroSubtitle; }
+
+    public String getHeroImageUrl() { return heroImageUrl; }
+    public void setHeroImageUrl(String heroImageUrl) { this.heroImageUrl = heroImageUrl; }
+
+    public String getAnnouncementBar() { return announcementBar; }
+    public void setAnnouncementBar(String announcementBar) { this.announcementBar = announcementBar; }
+
+    public BigDecimal getMonthlyFeeClp() { return monthlyFeeClp; }
+    public void setMonthlyFeeClp(BigDecimal monthlyFeeClp) { this.monthlyFeeClp = monthlyFeeClp; }
+
+    public String getBillingStatus() { return billingStatus; }
+    public void setBillingStatus(String billingStatus) { this.billingStatus = billingStatus; }
+
+    public LocalDate getNextBillingDate() { return nextBillingDate; }
+    public void setNextBillingDate(LocalDate nextBillingDate) { this.nextBillingDate = nextBillingDate; }
+
+    public Integer getGraceDays() { return graceDays; }
+    public void setGraceDays(Integer graceDays) { this.graceDays = graceDays; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
 

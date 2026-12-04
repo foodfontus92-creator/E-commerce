@@ -38,7 +38,7 @@ public class SecurityConfig {
             + "script-src 'self'; "
             + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             + "font-src 'self' https://fonts.gstatic.com; "
-            + "img-src 'self' data: https://images.unsplash.com; "
+            + "img-src 'self' data: https:; "
             + "connect-src 'self' https://api-tienda.fodtech.cl https://webpay3gint.transbank.cl https://webpay3g.transbank.cl; "
             + "form-action 'self' https://webpay3gint.transbank.cl https://webpay3g.transbank.cl; "
             + "frame-ancestors 'none'; "
@@ -120,6 +120,9 @@ public class SecurityConfig {
         java.util.List<String> patterns = new java.util.ArrayList<>(allowedOrigins);
         if (!patterns.contains("https://*.tienda.fodtech.cl")) {
             patterns.add("https://*.tienda.fodtech.cl");
+        }
+        if (!patterns.contains("https://*.fodtech.cl")) {
+            patterns.add("https://*.fodtech.cl");
         }
         config.setAllowedOriginPatterns(patterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));

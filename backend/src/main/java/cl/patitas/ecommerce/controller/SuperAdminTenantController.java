@@ -65,4 +65,20 @@ public class SuperAdminTenantController {
     ) {
         return ResponseEntity.ok(tenantService.resetTenantAdminPassword(id, request.newPassword()));
     }
+
+    @PostMapping("/tenants/{id}/payments")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<TenantPaymentResponse> recordTenantPayment(
+        @PathVariable Long id,
+        @Valid @RequestBody RecordTenantPaymentRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(tenantService.recordTenantPayment(id, request));
+    }
+
+    @GetMapping("/tenants/{id}/payments")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<TenantPaymentResponse>> listTenantPayments(@PathVariable Long id) {
+        return ResponseEntity.ok(tenantService.listTenantPayments(id));
+    }
 }

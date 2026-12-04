@@ -1,6 +1,7 @@
 package cl.patitas.ecommerce.service;
 
 import cl.patitas.ecommerce.domain.entity.Tenant;
+import cl.patitas.ecommerce.domain.entity.TenantPayment;
 import cl.patitas.ecommerce.domain.entity.User;
 import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.dto.TenantDtos.*;
@@ -8,6 +9,7 @@ import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
+import cl.patitas.ecommerce.repository.TenantPaymentRepository;
 import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,27 +30,35 @@ import java.util.Map;
 @Service
 public class TenantService {
 
+    private static final BigDecimal DEFAULT_MONTHLY_FEE_CLP = new BigDecimal("29990.00");
+
     private final TenantRepository tenantRepository;
+    private final TenantPaymentRepository tenantPaymentRepository;
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
     private final OrderRepository orderRepository;
     private final PasswordEncoder passwordEncoder;
     private final InputSanitizer inputSanitizer;
+    private final Clock clock;
 
     public TenantService(
         TenantRepository tenantRepository,
+        TenantPaymentRepository tenantPaymentRepository,
         UserRepository userRepository,
         ProductRepository productRepository,
         OrderRepository orderRepository,
         PasswordEncoder passwordEncoder,
-        InputSanitizer inputSanitizer
+        InputSanitizer inputSanitizer,
+        Clock clock
     ) {
         this.tenantRepository = tenantRepository;
+        this.tenantPaymentRepository = tenantPaymentRepository;
         this.userRepository = userRepository;
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.passwordEncoder = passwordEncoder;
         this.inputSanitizer = inputSanitizer;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -60,7 +72,12 @@ public class TenantService {
             tenant.getName(),
             tenant.getWhatsappNumber(),
             tenant.getPrimaryColor(),
-            tenant.getLogoUrl()
+            tenant.getLogoUrl(),
+            tenant.getTagline(),
+            tenant.getAnnouncementBar(),
+            tenant.getHeroTitle(),
+            tenant.getHeroSubtitle(),
+            tenant.getHeroImageUrl()
         );
     }
 
@@ -80,10 +97,17 @@ public class TenantService {
 
     @Transactional(readOnly = true)
     public PlatformMetricsResponse getPlatformMetrics() {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate renewalHorizon = today.plusDays(7);
+
         List<Tenant> tenants = tenantRepository.findAll();
         long totalTenants = tenants.size();
         long activeTenants = tenants.stream().filter(Tenant::isActive).count();
         long suspendedTenants = totalTenants - activeTenants;
+
+        BigDecimal monthlyRecurringRevenueClp = BigDecimal.ZERO;
+        long overdueTenantsCount = 0L;
+        long upcomingRenewalsCount = 0L;
 
         Map<String, Long> tenantsByPlan = new LinkedHashMap<>();
         tenantsByPlan.put("BASIC", 0L);
@@ -94,6 +118,22 @@ public class TenantService {
                 ? tenant.getPlan().trim().toUpperCase(Locale.ROOT)
                 : "PRO";
             tenantsByPlan.merge(planKey, 1L, Long::sum);
+
+            if (tenant.isActive() && "PAID".equalsIgnoreCase(tenant.getBillingStatus())) {
+                BigDecimal fee = tenant.getMonthlyFeeClp() != null
+                    ? tenant.getMonthlyFeeClp()
+                    : DEFAULT_MONTHLY_FEE_CLP;
+                monthlyRecurringRevenueClp = monthlyRecurringRevenueClp.add(fee);
+            }
+
+            LocalDate dueDate = tenant.getNextBillingDate();
+            boolean isOverdue = "OVERDUE".equalsIgnoreCase(tenant.getBillingStatus())
+                || (dueDate != null && dueDate.isBefore(today));
+            if (isOverdue) {
+                overdueTenantsCount++;
+            } else if (tenant.isActive() && dueDate != null && !dueDate.isAfter(renewalHorizon)) {
+                upcomingRenewalsCount++;
+            }
         }
 
         long totalGlobalOrders = orderRepository.count();
@@ -106,6 +146,9 @@ public class TenantService {
             suspendedTenants,
             totalGlobalOrders,
             totalGrossRevenue,
+            monthlyRecurringRevenueClp,
+            overdueTenantsCount,
+            upcomingRenewalsCount,
             tenantsByPlan
         );
     }
@@ -122,15 +165,27 @@ public class TenantService {
             throw new BusinessValidationException("Ese dominio personalizado ya está asignado a otra tienda.");
         }
 
+        String cleanName = inputSanitizer.sanitizePlainText(request.name());
+        LocalDate today = LocalDate.now(clock);
+
         Tenant tenant = new Tenant();
         tenant.setSlug(cleanSlug);
-        tenant.setName(inputSanitizer.sanitizePlainText(request.name()));
+        tenant.setName(cleanName);
         tenant.setCustomDomain(cleanCustomDomain);
         tenant.setWhatsappNumber(inputSanitizer.sanitizePlainText(request.whatsappNumber()));
         tenant.setPrimaryColor(hasText(request.primaryColor()) ? request.primaryColor().trim() : "#10b981");
         tenant.setLogoUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.logoUrl()));
+        tenant.setTagline(hasText(request.tagline()) ? inputSanitizer.sanitizePlainText(request.tagline()) : "Tienda Online · Chile");
+        tenant.setAnnouncementBar(hasText(request.announcementBar()) ? inputSanitizer.sanitizePlainText(request.announcementBar()) : null);
+        tenant.setHeroTitle(hasText(request.heroTitle()) ? inputSanitizer.sanitizePlainText(request.heroTitle()) : cleanName);
+        tenant.setHeroSubtitle(hasText(request.heroSubtitle()) ? inputSanitizer.sanitizePlainText(request.heroSubtitle()) : "Explora nuestro catálogo disponible con pago seguro en línea.");
+        tenant.setHeroImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.heroImageUrl()));
         tenant.setActive(true);
         tenant.setPlan(hasText(request.plan()) ? inputSanitizer.sanitizePlainText(request.plan()).toUpperCase(Locale.ROOT) : "PRO");
+        tenant.setMonthlyFeeClp(request.monthlyFeeClp() != null ? request.monthlyFeeClp() : DEFAULT_MONTHLY_FEE_CLP);
+        tenant.setBillingStatus("PAID");
+        tenant.setNextBillingDate(today.plusDays(30));
+        tenant.setGraceDays(request.graceDays() != null ? request.graceDays() : 3);
         tenant.setWebpayCommerceCode(hasText(request.webpayCommerceCode()) ? request.webpayCommerceCode().trim() : null);
         tenant.setWebpayApiKey(hasText(request.webpayApiKey()) ? request.webpayApiKey().trim() : null);
         tenant.setWebpayEnv(hasText(request.webpayEnv()) ? request.webpayEnv().trim().toUpperCase(Locale.ROOT) : "TEST");
@@ -175,8 +230,35 @@ public class TenantService {
         if (request.logoUrl() != null) {
             tenant.setLogoUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.logoUrl()));
         }
+        if (request.tagline() != null) {
+            tenant.setTagline(hasText(request.tagline()) ? inputSanitizer.sanitizePlainText(request.tagline()) : null);
+        }
+        if (request.announcementBar() != null) {
+            tenant.setAnnouncementBar(hasText(request.announcementBar()) ? inputSanitizer.sanitizePlainText(request.announcementBar()) : null);
+        }
+        if (request.heroTitle() != null) {
+            tenant.setHeroTitle(hasText(request.heroTitle()) ? inputSanitizer.sanitizePlainText(request.heroTitle()) : null);
+        }
+        if (request.heroSubtitle() != null) {
+            tenant.setHeroSubtitle(hasText(request.heroSubtitle()) ? inputSanitizer.sanitizePlainText(request.heroSubtitle()) : null);
+        }
+        if (request.heroImageUrl() != null) {
+            tenant.setHeroImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.heroImageUrl()));
+        }
         if (hasText(request.plan())) {
             tenant.setPlan(inputSanitizer.sanitizePlainText(request.plan()).toUpperCase(Locale.ROOT));
+        }
+        if (request.monthlyFeeClp() != null) {
+            tenant.setMonthlyFeeClp(request.monthlyFeeClp());
+        }
+        if (hasText(request.billingStatus())) {
+            tenant.setBillingStatus(request.billingStatus().trim().toUpperCase(Locale.ROOT));
+        }
+        if (request.nextBillingDate() != null) {
+            tenant.setNextBillingDate(request.nextBillingDate());
+        }
+        if (request.graceDays() != null) {
+            tenant.setGraceDays(request.graceDays());
         }
         if (request.active() != null) {
             tenant.setActive(request.active());
@@ -231,6 +313,59 @@ public class TenantService {
         );
     }
 
+    @Transactional
+    public TenantPaymentResponse recordTenantPayment(Long tenantId, RecordTenantPaymentRequest request) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
+
+        LocalDate today = LocalDate.now(clock);
+        LocalDate currentNext = tenant.getNextBillingDate();
+        LocalDate periodStart = (currentNext != null && currentNext.isAfter(today)) ? currentNext : today;
+        LocalDate periodEnd = periodStart.plusDays(30L * request.monthsPaid());
+
+        TenantPayment payment = new TenantPayment();
+        payment.setTenantId(tenantId);
+        payment.setAmountClp(request.amountClp());
+        payment.setPaymentMethod(inputSanitizer.sanitizePlainText(request.paymentMethod()).toUpperCase(Locale.ROOT));
+        payment.setReferenceCode(hasText(request.referenceCode()) ? inputSanitizer.sanitizePlainText(request.referenceCode()) : null);
+        payment.setPeriodStart(periodStart);
+        payment.setPeriodEnd(periodEnd);
+        payment.setNotes(hasText(request.notes()) ? inputSanitizer.sanitizePlainText(request.notes()) : null);
+
+        TenantPayment savedPayment = tenantPaymentRepository.save(payment);
+
+        tenant.setNextBillingDate(periodEnd);
+        tenant.setBillingStatus("PAID");
+        tenant.setActive(true);
+        tenantRepository.save(tenant);
+
+        return toPaymentResponse(savedPayment);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TenantPaymentResponse> listTenantPayments(Long tenantId) {
+        if (!tenantRepository.existsById(tenantId)) {
+            throw new ResourceNotFoundException("Tienda no encontrada.");
+        }
+        return tenantPaymentRepository.findByTenantIdOrderByRecordedAtDesc(tenantId).stream()
+            .map(this::toPaymentResponse)
+            .toList();
+    }
+
+    private TenantPaymentResponse toPaymentResponse(TenantPayment p) {
+        return new TenantPaymentResponse(
+            p.getId(),
+            p.getTenantId(),
+            p.getAmountClp(),
+            p.getPaymentMethod(),
+            p.getReferenceCode(),
+            p.getPeriodStart(),
+            p.getPeriodEnd(),
+            p.getNotes(),
+            p.getRecordedAt()
+        );
+    }
+
     private TenantSummaryResponse toSummary(Tenant t, long productCount, long orderCount) {
         return new TenantSummaryResponse(
             t.getId(),
@@ -240,10 +375,19 @@ public class TenantService {
             t.getWhatsappNumber(),
             t.getPrimaryColor(),
             t.getLogoUrl(),
+            t.getTagline(),
+            t.getAnnouncementBar(),
+            t.getHeroTitle(),
+            t.getHeroSubtitle(),
+            t.getHeroImageUrl(),
             t.isActive(),
             t.getPlan(),
             t.getWebpayEnv(),
             hasText(t.getWebpayCommerceCode()) && hasText(t.getWebpayApiKey()),
+            t.getMonthlyFeeClp(),
+            t.getBillingStatus(),
+            t.getNextBillingDate(),
+            t.getGraceDays(),
             productCount,
             orderCount,
             t.getCreatedAt()

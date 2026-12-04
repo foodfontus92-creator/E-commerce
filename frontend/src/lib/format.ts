@@ -136,15 +136,15 @@ export function buildWhatsappOrderUrl(order: OrderResponse): string {
   const storeName = name || 'Tienda Online';
 
   const message = [
-    `🐾 *Resumen de Pedido ${order.orderNumber}*`,
+    `*Resumen de Pedido ${order.orderNumber}*`,
     `Hola *${storeName}*, acabo de realizar este pedido:`,
     '',
     itemsText,
     '',
-    `📦 *Entrega:* ${deliveryLine}`,
-    `📅 *Fecha programada:* ${order.scheduledDeliveryDate} (${order.deliveryTimeWindow})`,
-    `💳 *Pago:* ${paymentLabel}`,
-    `💰 *Total:* ${formatClp(order.totalClp)}`,
+    `*Entrega:* ${deliveryLine}`,
+    `*Fecha programada:* ${order.scheduledDeliveryDate} (${order.deliveryTimeWindow})`,
+    `*Pago:* ${paymentLabel}`,
+    `*Total:* ${formatClp(order.totalClp)}`,
     '',
     `Cliente: ${order.customerName} (${order.customerWhatsapp})`,
   ].join('\n');

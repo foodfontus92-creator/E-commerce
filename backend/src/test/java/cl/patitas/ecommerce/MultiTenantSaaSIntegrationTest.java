@@ -15,10 +15,12 @@ import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.SubscriptionRepository;
+import cl.patitas.ecommerce.repository.TenantPaymentRepository;
 import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.AuthCookieService;
 import cl.patitas.ecommerce.security.RateLimitingFilter;
+import cl.patitas.ecommerce.service.TenantBillingScheduler;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,6 +68,10 @@ class MultiTenantSaaSIntegrationTest {
     @Autowired
     private TenantRepository tenantRepository;
     @Autowired
+    private TenantPaymentRepository tenantPaymentRepository;
+    @Autowired
+    private TenantBillingScheduler tenantBillingScheduler;
+    @Autowired
     private UserRepository userRepository;
     @Autowired
     private ProductRepository productRepository;
@@ -87,6 +93,7 @@ class MultiTenantSaaSIntegrationTest {
         orderRepository.deleteAll();
         productRepository.deleteAll();
         userRepository.deleteAll();
+        tenantPaymentRepository.deleteAll();
         tenantRepository.deleteAll();
 
         Tenant patitas = new Tenant();
@@ -94,6 +101,10 @@ class MultiTenantSaaSIntegrationTest {
         patitas.setName("Patitas Pet Shop");
         patitas.setWhatsappNumber("+56987654321");
         patitas.setPrimaryColor("#4A6B5D");
+        patitas.setMonthlyFeeClp(new BigDecimal("29990.00"));
+        patitas.setBillingStatus("PAID");
+        patitas.setNextBillingDate(LocalDate.of(2026, 6, 3));
+        patitas.setGraceDays(3);
         patitas.setActive(true);
         patitas.setPlan("PRO");
         patitasId = tenantRepository.save(patitas).getId();
@@ -356,5 +367,124 @@ class MultiTenantSaaSIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"NuevaClave2026!\"}"))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void billingSchedulerSuspendsOverduePaymentsReactivateAndAdminsCannotPlaceOrders() throws Exception {
+        // 1. Subdominio limpio de 1 nivel *.fodtech.cl resuelve tenant
+        mockMvc.perform(get("/api/v1/storefront/config")
+                .header("Origin", "https://patitas.fodtech.cl"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slug").value("patitas"));
+
+        // 2. Crear tenant vencido (nextBillingDate + 3 < 2026-05-04) y otro por vencer (2026-05-08)
+        Tenant overdueTenant = new Tenant();
+        overdueTenant.setSlug("moroso-store");
+        overdueTenant.setName("Tienda Morosa");
+        overdueTenant.setPlan("BASIC");
+        overdueTenant.setMonthlyFeeClp(new BigDecimal("19990.00"));
+        overdueTenant.setBillingStatus("PAID");
+        overdueTenant.setNextBillingDate(LocalDate.of(2026, 4, 25));
+        overdueTenant.setGraceDays(3);
+        overdueTenant.setActive(true);
+        Long overdueId = tenantRepository.save(overdueTenant).getId();
+
+        Tenant upcomingTenant = new Tenant();
+        upcomingTenant.setSlug("pronto-vence");
+        upcomingTenant.setName("Pronto Vence");
+        upcomingTenant.setPlan("ENTERPRISE");
+        upcomingTenant.setMonthlyFeeClp(new BigDecimal("49990.00"));
+        upcomingTenant.setBillingStatus("PAID");
+        upcomingTenant.setNextBillingDate(LocalDate.of(2026, 5, 8));
+        upcomingTenant.setGraceDays(3);
+        upcomingTenant.setActive(true);
+        tenantRepository.save(upcomingTenant);
+
+        // Scheduler suspende automáticamente el vencido
+        int suspended = tenantBillingScheduler.suspendOverdueTenants();
+        assertThat(suspended).isEqualTo(1);
+
+        Tenant reloadedOverdue = tenantRepository.findById(overdueId).orElseThrow();
+        assertThat(reloadedOverdue.isActive()).isFalse();
+        assertThat(reloadedOverdue.getBillingStatus()).isEqualTo("OVERDUE");
+
+        // Login SuperAdmin y consultar MRR y alertas
+        MvcResult superLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"superadmin@fodtech.cl\",\"password\":\"SuperAdminFodtech2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie superCookie = superLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        mockMvc.perform(get("/api/v1/superadmin/metrics").cookie(superCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.monthlyRecurringRevenueClp").value(79980)) // 29990 + 49990
+            .andExpect(jsonPath("$.overdueTenantsCount").value(1))
+            .andExpect(jsonPath("$.upcomingRenewalsCount").value(1));
+
+        // 3. Registrar pago al comercio moroso -> reactiva y extiende 60 días desde 2026-05-04
+        String paymentPayload = """
+            {
+              "amountClp": 39980,
+              "paymentMethod": "TRANSFERENCIA",
+              "referenceCode": "TRF-88221",
+              "monthsPaid": 2,
+              "notes": "Pago bimestral por transferencia"
+            }
+            """;
+
+        mockMvc.perform(post("/api/v1/superadmin/tenants/" + overdueId + "/payments")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(paymentPayload))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.amountClp").value(39980))
+            .andExpect(jsonPath("$.periodStart").value("2026-05-04"))
+            .andExpect(jsonPath("$.periodEnd").value("2026-07-03"));
+
+        Tenant reactivated = tenantRepository.findById(overdueId).orElseThrow();
+        assertThat(reactivated.isActive()).isTrue();
+        assertThat(reactivated.getBillingStatus()).isEqualTo("PAID");
+
+        mockMvc.perform(get("/api/v1/superadmin/tenants/" + overdueId + "/payments").cookie(superCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].referenceCode").value("TRF-88221"));
+
+        // 4. ROLE_ADMIN y ROLE_SUPER_ADMIN tienen prohibido crear órdenes (403 Forbidden)
+        Product prod = productRepository.findAllByTenantIdOrderByNameAsc(patitasId).getFirst();
+        String variantId = prod.getVariants().getFirst().getId().toString();
+        String orderAttempt = """
+            {
+              "customerName": "Admin Intentando Comprar",
+              "customerEmail": "admin@patitascl.cl",
+              "customerWhatsapp": "+56987654321",
+              "deliveryType": "STORE_PICKUP",
+              "scheduledDeliveryDate": "2026-05-04",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"AdminPatitas2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie adminCookie = adminLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(adminCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(orderAttempt))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(orderAttempt))
+            .andExpect(status().isForbidden());
     }
 }

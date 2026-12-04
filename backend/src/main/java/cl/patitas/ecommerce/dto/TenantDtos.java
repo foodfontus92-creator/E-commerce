@@ -1,12 +1,16 @@
 package cl.patitas.ecommerce.dto;
 
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Map;
 
@@ -18,7 +22,12 @@ public final class TenantDtos {
         String name,
         String whatsappNumber,
         String primaryColor,
-        String logoUrl
+        String logoUrl,
+        String tagline,
+        String announcementBar,
+        String heroTitle,
+        String heroSubtitle,
+        String heroImageUrl
     ) {}
 
     public record TenantSummaryResponse(
@@ -29,10 +38,19 @@ public final class TenantDtos {
         String whatsappNumber,
         String primaryColor,
         String logoUrl,
+        String tagline,
+        String announcementBar,
+        String heroTitle,
+        String heroSubtitle,
+        String heroImageUrl,
         boolean active,
         String plan,
         String webpayEnv,
         boolean hasCustomWebpayCredentials,
+        BigDecimal monthlyFeeClp,
+        String billingStatus,
+        LocalDate nextBillingDate,
+        Integer graceDays,
         long productCount,
         long orderCount,
         OffsetDateTime createdAt
@@ -44,6 +62,9 @@ public final class TenantDtos {
         long suspendedTenants,
         long totalGlobalOrders,
         BigDecimal totalGrossRevenue,
+        BigDecimal monthlyRecurringRevenueClp,
+        long overdueTenantsCount,
+        long upcomingRenewalsCount,
         Map<String, Long> tenantsByPlan
     ) {}
 
@@ -67,8 +88,28 @@ public final class TenantDtos {
 
         String logoUrl,
 
+        @Size(max = 120)
+        String tagline,
+
+        @Size(max = 200)
+        String announcementBar,
+
+        @Size(max = 180)
+        String heroTitle,
+
+        String heroSubtitle,
+
+        String heroImageUrl,
+
         @Size(max = 30)
         String plan,
+
+        @DecimalMin(value = "0.00", message = "La tarifa mensual no puede ser negativa.")
+        BigDecimal monthlyFeeClp,
+
+        @Min(value = 0, message = "Los días de gracia no pueden ser negativos.")
+        @Max(value = 60, message = "Los días de gracia no pueden superar 60 días.")
+        Integer graceDays,
 
         @Size(max = 50)
         String webpayCommerceCode,
@@ -114,8 +155,33 @@ public final class TenantDtos {
 
         String logoUrl,
 
+        @Size(max = 120)
+        String tagline,
+
+        @Size(max = 200)
+        String announcementBar,
+
+        @Size(max = 180)
+        String heroTitle,
+
+        String heroSubtitle,
+
+        String heroImageUrl,
+
         @Size(max = 30)
         String plan,
+
+        @DecimalMin(value = "0.00", message = "La tarifa mensual no puede ser negativa.")
+        BigDecimal monthlyFeeClp,
+
+        @Pattern(regexp = "^(PAID|PENDING|OVERDUE)$", message = "billingStatus debe ser PAID, PENDING o OVERDUE.")
+        String billingStatus,
+
+        LocalDate nextBillingDate,
+
+        @Min(value = 0, message = "Los días de gracia no pueden ser negativos.")
+        @Max(value = 60, message = "Los días de gracia no pueden superar 60 días.")
+        Integer graceDays,
 
         Boolean active,
 
@@ -144,5 +210,37 @@ public final class TenantDtos {
         Long tenantId,
         String adminEmail,
         String message
+    ) {}
+
+    public record RecordTenantPaymentRequest(
+        @NotNull(message = "El monto del pago es obligatorio.")
+        @DecimalMin(value = "1.00", message = "El monto debe ser mayor a cero.")
+        BigDecimal amountClp,
+
+        @NotBlank(message = "El método de pago es obligatorio.")
+        @Size(max = 40)
+        String paymentMethod,
+
+        @Size(max = 100)
+        String referenceCode,
+
+        @NotNull(message = "La cantidad de meses pagados es obligatoria.")
+        @Min(value = 1, message = "Debe registrar al menos 1 mes.")
+        @Max(value = 36, message = "Máximo 36 meses por registro.")
+        Integer monthsPaid,
+
+        String notes
+    ) {}
+
+    public record TenantPaymentResponse(
+        Long id,
+        Long tenantId,
+        BigDecimal amountClp,
+        String paymentMethod,
+        String referenceCode,
+        LocalDate periodStart,
+        LocalDate periodEnd,
+        String notes,
+        OffsetDateTime recordedAt
     ) {}
 }

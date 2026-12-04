@@ -16,6 +16,7 @@ import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.OrderOwnershipGuard;
 import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.security.TenantContext;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +73,11 @@ public class OrderService {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public CreatedOrderResult createOrder(CreateOrderRequest request, SecurityUser currentUser) {
+        if (currentUser != null
+            && (currentUser.getRole() == Role.ROLE_ADMIN || currentUser.getRole() == Role.ROLE_SUPER_ADMIN)) {
+            throw new AccessDeniedException("Las cuentas administrativas no pueden realizar compras.");
+        }
+
         Long tenantId = TenantContext.requireTenantId();
         deliverySlotService.validateDeliveryDate(request.scheduledDeliveryDate(), request.deliveryType());
 

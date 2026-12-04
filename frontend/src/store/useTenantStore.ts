@@ -12,6 +12,11 @@ interface TenantState {
   whatsappNumber: string | null;
   primaryColor: string;
   logoUrl: string | null;
+  tagline: string | null;
+  announcementBar: string | null;
+  heroTitle: string | null;
+  heroSubtitle: string | null;
+  heroImageUrl: string | null;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -31,6 +36,11 @@ export const useTenantStore = create<TenantState>()((set) => ({
   whatsappNumber: null,
   primaryColor: DEFAULT_PRIMARY_COLOR,
   logoUrl: null,
+  tagline: null,
+  announcementBar: null,
+  heroTitle: null,
+  heroSubtitle: null,
+  heroImageUrl: null,
   loading: true,
   loaded: false,
   error: null,
@@ -55,6 +65,11 @@ export const useTenantStore = create<TenantState>()((set) => ({
         whatsappNumber: data.whatsappNumber,
         primaryColor,
         logoUrl: data.logoUrl,
+        tagline: data.tagline,
+        announcementBar: data.announcementBar,
+        heroTitle: data.heroTitle,
+        heroSubtitle: data.heroSubtitle,
+        heroImageUrl: data.heroImageUrl,
         loading: false,
         loaded: true,
         error: null,
