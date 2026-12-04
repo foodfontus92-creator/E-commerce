@@ -1,0 +1,245 @@
+package cl.patitas.ecommerce.service;
+
+import cl.patitas.ecommerce.config.ClockConfig;
+import cl.patitas.ecommerce.config.DeliveryProperties;
+import cl.patitas.ecommerce.config.StoreProperties;
+import cl.patitas.ecommerce.domain.entity.*;
+import cl.patitas.ecommerce.domain.enums.*;
+import cl.patitas.ecommerce.dto.OrderDtos.CreateOrderRequest;
+import cl.patitas.ecommerce.dto.OrderDtos.OrderItemRequest;
+import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
+import cl.patitas.ecommerce.exception.BusinessValidationException;
+import cl.patitas.ecommerce.exception.InsufficientStockException;
+import cl.patitas.ecommerce.exception.ResourceNotFoundException;
+import cl.patitas.ecommerce.repository.*;
+import cl.patitas.ecommerce.security.InputSanitizer;
+import cl.patitas.ecommerce.security.OrderOwnershipGuard;
+import cl.patitas.ecommerce.security.SecurityUser;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class OrderService {
+
+    public record CreatedOrderResult(OrderResponse order, String guestAccessToken) {}
+
+    private final OrderRepository orderRepository;
+    private final ProductVariantRepository variantRepository;
+    private final UserRepository userRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final DeliverySlotService deliverySlotService;
+    private final DeliveryProperties deliveryProperties;
+    private final StoreProperties storeProperties;
+    private final OrderOwnershipGuard orderOwnershipGuard;
+    private final InputSanitizer inputSanitizer;
+    private final DtoMapper dtoMapper;
+    private final Clock clock;
+
+    public OrderService(
+        OrderRepository orderRepository,
+        ProductVariantRepository variantRepository,
+        UserRepository userRepository,
+        SubscriptionRepository subscriptionRepository,
+        DeliverySlotService deliverySlotService,
+        DeliveryProperties deliveryProperties,
+        StoreProperties storeProperties,
+        OrderOwnershipGuard orderOwnershipGuard,
+        InputSanitizer inputSanitizer,
+        DtoMapper dtoMapper,
+        Clock clock
+    ) {
+        this.orderRepository = orderRepository;
+        this.variantRepository = variantRepository;
+        this.userRepository = userRepository;
+        this.subscriptionRepository = subscriptionRepository;
+        this.deliverySlotService = deliverySlotService;
+        this.deliveryProperties = deliveryProperties;
+        this.storeProperties = storeProperties;
+        this.orderOwnershipGuard = orderOwnershipGuard;
+        this.inputSanitizer = inputSanitizer;
+        this.dtoMapper = dtoMapper;
+        this.clock = clock;
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public CreatedOrderResult createOrder(CreateOrderRequest request, SecurityUser currentUser) {
+        deliverySlotService.validateDeliveryDate(request.scheduledDeliveryDate(), request.deliveryType());
+
+        String cleanAddress = inputSanitizer.sanitizePlainText(request.shippingAddress());
+        String cleanCommune = inputSanitizer.sanitizePlainText(request.commune());
+
+        if (request.deliveryType() == DeliveryType.DELIVERY) {
+            if (isBlank(cleanAddress) || isBlank(cleanCommune)) {
+                throw new BusinessValidationException("Para despacho a domicilio debes indicar dirección y comuna.");
+            }
+        }
+
+        User user = currentUser != null
+            ? userRepository.findById(currentUser.getId()).orElse(null)
+            : null;
+
+        Order order = new Order();
+        order.setOrderNumber(generateOrderNumber());
+        order.setUser(user);
+        order.setCustomerName(inputSanitizer.sanitizePlainText(request.customerName()));
+        order.setCustomerEmail(request.customerEmail().trim().toLowerCase());
+        order.setCustomerWhatsapp(request.customerWhatsapp().trim());
+        order.setDeliveryType(request.deliveryType());
+        order.setScheduledDeliveryDate(request.scheduledDeliveryDate());
+
+        String guestToken = null;
+        if (user == null) {
+            guestToken = orderOwnershipGuard.generateGuestToken();
+            order.setGuestAccessTokenHash(orderOwnershipGuard.sha256Hex(guestToken));
+        }
+
+        if (request.deliveryType() == DeliveryType.STORE_PICKUP) {
+            order.setShippingAddress(storeProperties.pickupAddress());
+            order.setCommune("Providencia (Retiro en Tienda)");
+            order.setDeliveryTimeWindow("10:00 - 19:00");
+        } else {
+            order.setShippingAddress(cleanAddress);
+            order.setCommune(cleanCommune);
+            order.setDeliveryTimeWindow(deliveryProperties.timeWindow());
+        }
+
+        int subtotal = 0;
+        boolean reserveStockImmediately = request.paymentMethod() == PaymentMethod.CASH_ON_DELIVERY
+            || request.paymentMethod() == PaymentMethod.POS_ON_DELIVERY;
+
+        for (OrderItemRequest itemReq : request.items()) {
+            ProductVariant variant = reserveStockImmediately
+                ? variantRepository.findByIdForUpdate(itemReq.variantId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()))
+                : variantRepository.findById(itemReq.variantId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()));
+
+            if (!variant.getProduct().isActive()) {
+                throw new BusinessValidationException("El producto " + variant.getProduct().getName() + " ya no está disponible.");
+            }
+            if (variant.getStock() < itemReq.quantity()) {
+                throw new InsufficientStockException(
+                    "Stock insuficiente para " + variant.getProduct().getName() + " (" + variant.getWeightKg() + " kg). Disponible: " + variant.getStock()
+                );
+            }
+
+            if (reserveStockImmediately) {
+                variant.setStock(variant.getStock() - itemReq.quantity());
+            }
+
+            // Zero-Trust Pricing: cálculo exclusivo desde precios y descuentos reales en BD
+            int unitPrice = itemReq.isSubscription()
+                ? variant.calculateSubscriptionPriceClp()
+                : variant.getPriceClp();
+
+            OrderItem item = new OrderItem();
+            item.setVariant(variant);
+            item.setQuantity(itemReq.quantity());
+            item.setUnitPriceClp(unitPrice);
+            item.setSubscription(itemReq.isSubscription());
+            order.addItem(item);
+
+            subtotal = Math.addExact(subtotal, Math.multiplyExact(unitPrice, itemReq.quantity()));
+        }
+
+        int shippingCost = (request.deliveryType() == DeliveryType.STORE_PICKUP
+            || subtotal >= deliveryProperties.freeShippingThresholdClp())
+            ? 0
+            : deliveryProperties.shippingCostClp();
+
+        int total = Math.addExact(subtotal, shippingCost);
+        order.setSubtotalClp(subtotal);
+        order.setShippingCostClp(shippingCost);
+        order.setTotalClp(total);
+
+        PaymentTransaction tx = new PaymentTransaction();
+        tx.setPaymentMethod(request.paymentMethod());
+        tx.setAmountClp(total);
+
+        switch (request.paymentMethod()) {
+            case WEBPAY_PLUS -> {
+                order.setOrderStatus(OrderStatus.CREATED);
+                tx.setStatus(PaymentStatus.PENDING);
+            }
+            case BANK_TRANSFER -> {
+                order.setOrderStatus(OrderStatus.CREATED);
+                tx.setStatus(PaymentStatus.AWAITING_VERIFICATION);
+                tx.setTransferReceiptUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.transferReceiptUrl()));
+            }
+            case CASH_ON_DELIVERY, POS_ON_DELIVERY -> {
+                order.setOrderStatus(OrderStatus.CONFIRMED);
+                tx.setStatus(PaymentStatus.PENDING);
+                tx.setTransactionDate(OffsetDateTime.now(clock));
+            }
+            case DIGITAL_WALLET -> {
+                order.setOrderStatus(OrderStatus.CREATED);
+                tx.setStatus(PaymentStatus.PENDING);
+                String provider = inputSanitizer.sanitizePlainText(request.walletProvider());
+                tx.setWalletProvider(isBlank(provider) ? "MACH" : provider.toUpperCase());
+            }
+        }
+
+        order.addPaymentTransaction(tx);
+        Order saved = orderRepository.save(order);
+
+        if (reserveStockImmediately && user != null) {
+            createSubscriptionsForOrder(saved, user);
+        }
+
+        return new CreatedOrderResult(dtoMapper.toOrderResponse(saved), guestToken);
+    }
+
+    public void createSubscriptionsForOrder(Order order, User user) {
+        if (user == null) {
+            return;
+        }
+        DeliveryDay preferredDay = DeliveryDay.fromDayOfWeek(order.getScheduledDeliveryDate().getDayOfWeek());
+        LocalDate nextBilling = order.getScheduledDeliveryDate().plusDays(30);
+
+        for (OrderItem item : order.getItems()) {
+            if (item.isSubscription()) {
+                Subscription sub = new Subscription();
+                sub.setUser(user);
+                sub.setVariant(item.getVariant());
+                sub.setFrequencyDays(30);
+                sub.setPreferredDeliveryDay(preferredDay);
+                sub.setNextBillingDate(nextBilling);
+                sub.setActive(true);
+                subscriptionRepository.save(sub);
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getByOrderNumber(String orderNumber, SecurityUser currentUser, String guestOrderCookie) {
+        Order order = orderRepository.findByOrderNumber(orderNumber)
+            .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + orderNumber));
+        orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
+        return dtoMapper.toOrderResponse(order);
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getMyOrders(UUID userId) {
+        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+            .map(dtoMapper::toOrderResponse)
+            .toList();
+    }
+
+    private String generateOrderNumber() {
+        int year = ZonedDateTime.now(clock).withZoneSameInstant(ClockConfig.SANTIAGO_ZONE).getYear();
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        return "ORD-" + year + "-" + suffix;
+    }
+
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+}

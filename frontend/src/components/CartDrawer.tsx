@@ -1,0 +1,222 @@
+import { useNavigate } from 'react-router-dom';
+import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight } from 'lucide-react';
+import { useCartStore, computeCartTotals } from '../store/useCartStore';
+import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/format';
+
+export function CartDrawer() {
+  const navigate = useNavigate();
+  const {
+    items,
+    drawerOpen,
+    setDrawerOpen,
+    updateQuantity,
+    toggleItemSubscription,
+    removeItem,
+  } = useCartStore();
+
+  if (!drawerOpen) return null;
+
+  const totals = computeCartTotals(items);
+  const progressPct = Math.min(
+    100,
+    Math.round((totals.subtotalClp / FREE_SHIPPING_THRESHOLD_CLP) * 100)
+  );
+
+  const handleCheckout = () => {
+    setDrawerOpen(false);
+    navigate('/checkout');
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div
+        className="fixed inset-0 bg-ink/40 backdrop-blur-xs transition-opacity"
+        onClick={() => setDrawerOpen(false)}
+      />
+
+      <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-oat shadow-2xl">
+        <div className="flex items-center justify-between border-b border-sage-200 bg-white px-5 py-4">
+          <div>
+            <h2 className="text-lg font-extrabold text-ink">Tu Carrito ({totals.itemCount})</h2>
+            <p className="text-xs text-ink/60">Despacho RM Lun, Mié y Vie</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            className="rounded-full p-2 text-ink/60 transition hover:bg-sand hover:text-ink"
+            aria-label="Cerrar carrito"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Barra de envío gratis */}
+        <div className="border-b border-sage-200/80 bg-sage-50 px-5 py-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-sage-700">
+            <Truck className="h-4 w-4 shrink-0" />
+            {totals.missingForFreeShippingClp > 0 ? (
+              <span>
+                Te faltan{' '}
+                <strong>{formatClp(totals.missingForFreeShippingClp)}</strong> para envío gratis
+              </span>
+            ) : (
+              <span>¡Tienes envío gratis a domicilio en Santiago!</span>
+            )}
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-sage-200">
+            <div
+              className="h-full rounded-full bg-sage-500 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Items */}
+        <div className="flex-1 space-y-3 overflow-y-auto p-5">
+          {items.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sand text-3xl">
+                🥣
+              </div>
+              <p className="mt-4 text-base font-bold text-ink">Tu carrito está vacío</p>
+              <p className="mt-1 text-xs text-ink/65">
+                Explora nuestro alimento natural para perros y gatos.
+              </p>
+            </div>
+          ) : (
+            items.map((item) => {
+              const unitPrice = item.isSubscription
+                ? item.subscriptionPriceClp
+                : item.priceClp;
+
+              return (
+                <div
+                  key={`${item.variantId}-${item.isSubscription}`}
+                  className="rounded-2xl border border-sage-200 bg-white p-3.5 shadow-sm"
+                >
+                  <div className="flex gap-3">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.productName}
+                      className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="truncate text-sm font-bold text-ink">
+                          {item.productName}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.variantId, item.isSubscription)}
+                          className="text-ink/40 transition hover:text-red-600"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-ink/65">
+                        {item.brand} · {formatWeight(item.weightKg)}
+                      </p>
+
+                      <div className="mt-2 flex items-center justify-between">
+                        <div className="inline-flex items-center rounded-xl border border-sage-200 bg-oat">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(
+                                item.variantId,
+                                item.isSubscription,
+                                item.quantity - 1
+                              )
+                            }
+                            className="p-1.5 text-ink/70 hover:text-ink"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="px-2.5 text-xs font-bold">{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(
+                                item.variantId,
+                                item.isSubscription,
+                                item.quantity + 1
+                              )
+                            }
+                            className="p-1.5 text-ink/70 hover:text-ink"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <span className="text-sm font-extrabold text-ink">
+                          {formatClp(unitPrice * item.quantity)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleItemSubscription(item.variantId, item.isSubscription)
+                    }
+                    className={`mt-2.5 flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      item.isSubscription
+                        ? 'bg-terracotta-50 text-terracotta-600'
+                        : 'bg-sand/70 text-ink/70 hover:bg-sand'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <RefreshCw className="h-3 w-3" />
+                      {item.isSubscription
+                        ? `Suscripción mensual activa (-${item.subscriptionDiscountPercent}%)`
+                        : `Cambiar a suscripción mensual (-${item.subscriptionDiscountPercent}%)`}
+                    </span>
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Resumen */}
+        {items.length > 0 && (
+          <div className="border-t border-sage-200 bg-white p-5">
+            <div className="space-y-1.5 text-sm">
+              {totals.subscriptionSavingsClp > 0 && (
+                <div className="flex justify-between text-xs font-semibold text-terracotta-600">
+                  <span>Ahorro por suscripción</span>
+                  <span>-{formatClp(totals.subscriptionSavingsClp)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink/75">
+                <span>Subtotal</span>
+                <span className="font-semibold">{formatClp(totals.subtotalClp)}</span>
+              </div>
+              <div className="flex justify-between text-ink/75">
+                <span>Despacho estimado</span>
+                <span className="font-semibold">
+                  {totals.shippingCostClp === 0 ? 'Gratis' : formatClp(totals.shippingCostClp)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-sage-100 pt-2 text-base font-extrabold text-ink">
+                <span>Total</span>
+                <span>{formatClp(totals.totalClp)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCheckout}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-sage-600"
+            >
+              <span>Ir al Checkout</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}

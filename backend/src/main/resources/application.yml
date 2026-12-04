@@ -1,0 +1,77 @@
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+    include-binding-errors: never
+
+spring:
+  config:
+    import: optional:file:../.env[.properties],optional:file:.env[.properties]
+  application:
+    name: patitas-ecommerce
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/patitas_db}
+    username: ${DB_USER:patitas}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: America/Santiago
+  jackson:
+    time-zone: America/Santiago
+    deserialization:
+      fail-on-unknown-properties: true
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+app:
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  seed:
+    enabled: ${SEED_ENABLED:false}
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:patitas-ecommerce-api}
+    audience: ${JWT_AUDIENCE:patitas-ecommerce-web}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    same-site: ${COOKIE_SAME_SITE:Strict}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    login-max-per-minute: ${RATE_LIMIT_LOGIN:5}
+    register-max-per-minute: ${RATE_LIMIT_REGISTER:5}
+    orders-max-per-minute: ${RATE_LIMIT_ORDERS:10}
+  uploads:
+    receipts-dir: ${RECEIPTS_UPLOAD_DIR:./uploads/receipts}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  webpay:
+    env: ${WEBPAY_ENV:TEST}
+    commerce-code: ${WEBPAY_COMMERCE_CODE:597055555532}
+    api-key: ${WEBPAY_API_KEY:579B532A7440BB0C9079D294D2E7B64D}
+    return-url: ${WEBPAY_RETURN_URL:http://localhost:8080/api/v1/payments/webpay/return}
+  delivery:
+    max-daily-slots: ${DELIVERY_MAX_DAILY_SLOTS:30}
+    free-shipping-threshold-clp: ${FREE_SHIPPING_THRESHOLD_CLP:45000}
+    shipping-cost-clp: ${SHIPPING_COST_CLP:3990}
+    time-window: "10:00 - 18:00"
+  store:
+    name: "Patitas & Nutrición SpA"
+    whatsapp: ${STORE_WHATSAPP:+56987654321}
+    pickup-address: "Av. Providencia 1840, Local 4, Providencia, Santiago"
+    bank-name: "Banco de Chile"
+    account-type: "Cuenta Corriente"
+    account-number: "00-123-45678-09"
+    account-holder: "Patitas y Nutrición SpA"
+    account-rut: "77.456.789-2"
+    account-email: "pagos@patitascl.cl"

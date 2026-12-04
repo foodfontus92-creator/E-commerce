@@ -1,0 +1,247 @@
+export type Role = 'ROLE_CUSTOMER' | 'ROLE_ADMIN';
+export type PetType = 'DOG' | 'CAT';
+export type LifeStage = 'PUPPY' | 'ADULT' | 'SENIOR';
+export type FoodType = 'DRY' | 'WET' | 'BARF' | 'SNACKS';
+export type DeliveryType = 'DELIVERY' | 'STORE_PICKUP';
+export type DeliveryDay = 'MONDAY' | 'WEDNESDAY' | 'FRIDAY';
+
+export type OrderStatus =
+  | 'CREATED'
+  | 'CONFIRMED'
+  | 'PREPARING'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'CANCELLED';
+
+export type PaymentMethod =
+  | 'WEBPAY_PLUS'
+  | 'BANK_TRANSFER'
+  | 'CASH_ON_DELIVERY'
+  | 'POS_ON_DELIVERY'
+  | 'DIGITAL_WALLET';
+
+export type PaymentStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'AWAITING_VERIFICATION';
+
+export interface UserProfile {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneWhatsapp: string;
+  role: Role;
+  address: string | null;
+  commune: string | null;
+}
+
+export interface AuthSessionResponse {
+  user: UserProfile;
+  accessExpiresInMs: number;
+}
+
+export interface ProductVariant {
+  id: string;
+  weightKg: number;
+  sku: string;
+  priceClp: number;
+  subscriptionDiscountPercent: number;
+  subscriptionPriceClp: number;
+  stock: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  petType: PetType;
+  lifeStage: LifeStage;
+  foodType: FoodType;
+  brand: string;
+  imageUrl: string;
+  active: boolean;
+  variants: ProductVariant[];
+}
+
+export interface DeliverySlot {
+  date: string;
+  dayNameEs: string;
+  labelEs: string;
+  timeWindow: string;
+  remainingSlots: number;
+  maxSlots: number;
+  sameDay: boolean;
+}
+
+export interface DeliverySlotsResponse {
+  currentSantiagoTime: string;
+  cutoffTime: string;
+  sameDayCutoffPassed: boolean;
+  ruleSummary: string;
+  slots: DeliverySlot[];
+}
+
+export interface OrderItemResponse {
+  id: string;
+  variantId: string;
+  productName: string;
+  brand: string;
+  weightKg: number;
+  sku: string;
+  quantity: number;
+  unitPriceClp: number;
+  lineTotalClp: number;
+  isSubscription: boolean;
+}
+
+export interface PaymentSummaryResponse {
+  id: string;
+  paymentMethod: PaymentMethod;
+  status: PaymentStatus;
+  amountClp: number;
+  webpayToken: string | null;
+  authorizationCode: string | null;
+  paymentTypeCode: string | null;
+  installmentsNumber: number | null;
+  cardNumber: string | null;
+  transferReceiptUrl: string | null;
+  walletProvider: string | null;
+  transactionDate: string | null;
+}
+
+export interface OrderResponse {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerWhatsapp: string;
+  shippingAddress: string | null;
+  commune: string | null;
+  deliveryType: DeliveryType;
+  scheduledDeliveryDate: string;
+  deliveryTimeWindow: string;
+  subtotalClp: number;
+  shippingCostClp: number;
+  totalClp: number;
+  orderStatus: OrderStatus;
+  createdAt: string;
+  items: OrderItemResponse[];
+  payment: PaymentSummaryResponse | null;
+}
+
+export interface CreateOrderPayload {
+  customerName: string;
+  customerEmail: string;
+  customerWhatsapp: string;
+  deliveryType: DeliveryType;
+  shippingAddress?: string;
+  commune?: string;
+  scheduledDeliveryDate: string;
+  paymentMethod: PaymentMethod;
+  walletProvider?: string;
+  transferReceiptUrl?: string;
+  items: Array<{
+    variantId: string;
+    quantity: number;
+    isSubscription: boolean;
+  }>;
+}
+
+export interface WebpayInitResponse {
+  orderId: string;
+  orderNumber: string;
+  url: string;
+  tokenWs: string;
+}
+
+export interface WebpayCommitResponse {
+  orderId: string;
+  orderNumber: string;
+  approved: boolean;
+  paymentStatus: PaymentStatus;
+  orderStatus: OrderStatus;
+  amountClp: number;
+  authorizationCode: string | null;
+  paymentTypeCode: string | null;
+  installmentsNumber: number | null;
+  cardNumber: string | null;
+  transactionDate: string | null;
+  message: string;
+}
+
+export interface BankDetailsResponse {
+  bankName: string;
+  accountType: string;
+  accountNumber: string;
+  accountHolder: string;
+  accountRut: string;
+  accountEmail: string;
+}
+
+export interface WalletInitResponse {
+  orderId: string;
+  orderNumber: string;
+  walletProvider: string;
+  amountClp: number;
+  paymentMethod: PaymentMethod;
+  checkoutReference: string;
+}
+
+export interface SubscriptionResponse {
+  id: string;
+  variantId: string;
+  productName: string;
+  brand: string;
+  imageUrl: string;
+  weightKg: number;
+  regularPriceClp: number;
+  subscriptionPriceClp: number;
+  discountPercent: number;
+  frequencyDays: number;
+  preferredDeliveryDay: DeliveryDay;
+  nextBillingDate: string;
+  active: boolean;
+}
+
+export interface DispatchStop {
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerWhatsapp: string;
+  shippingAddress: string;
+  commune: string;
+  orderStatus: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  totalClp: number;
+  amountToCollectClp: number;
+  itemsSummary: string[];
+}
+
+export interface DispatchDaySheet {
+  deliveryDate: string;
+  dayLabelEs: string;
+  timeWindow: string;
+  totalOrders: number;
+  totalAmountClp: number;
+  totalToCollectOnRouteClp: number;
+  stops: DispatchStop[];
+}
+
+export interface DispatchRouteResponse {
+  fromDate: string;
+  toDate: string;
+  totalScheduledOrders: number;
+  sheets: DispatchDaySheet[];
+}
+
+export interface ApiErrorBody {
+  timestamp: string;
+  status: number;
+  error: string;
+  message: string;
+  path: string;
+  fieldErrors?: Record<string, string>;
+}

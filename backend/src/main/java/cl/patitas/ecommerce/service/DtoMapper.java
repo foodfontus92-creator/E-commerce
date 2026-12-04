@@ -1,0 +1,135 @@
+package cl.patitas.ecommerce.service;
+
+import cl.patitas.ecommerce.domain.entity.*;
+import cl.patitas.ecommerce.dto.AuthDtos.UserProfileResponse;
+import cl.patitas.ecommerce.dto.OrderDtos.*;
+import cl.patitas.ecommerce.dto.ProductDtos.*;
+import cl.patitas.ecommerce.dto.SubscriptionDtos.SubscriptionResponse;
+import org.springframework.stereotype.Component;
+
+import java.util.Comparator;
+import java.util.List;
+
+@Component
+public class DtoMapper {
+
+    public UserProfileResponse toUserProfile(User user) {
+        return new UserProfileResponse(
+            user.getId(),
+            user.getFullName(),
+            user.getEmail(),
+            user.getPhoneWhatsapp(),
+            user.getRole(),
+            user.getAddress(),
+            user.getCommune()
+        );
+    }
+
+    public ProductResponse toProductResponse(Product product) {
+        List<ProductVariantResponse> variants = product.getVariants().stream()
+            .sorted(Comparator.comparing(ProductVariant::getWeightKg))
+            .map(this::toVariantResponse)
+            .toList();
+
+        return new ProductResponse(
+            product.getId(),
+            product.getName(),
+            product.getSlug(),
+            product.getDescription(),
+            product.getPetType(),
+            product.getLifeStage(),
+            product.getFoodType(),
+            product.getBrand(),
+            product.getImageUrl(),
+            product.isActive(),
+            variants
+        );
+    }
+
+    public ProductVariantResponse toVariantResponse(ProductVariant variant) {
+        return new ProductVariantResponse(
+            variant.getId(),
+            variant.getWeightKg(),
+            variant.getSku(),
+            variant.getPriceClp(),
+            variant.getSubscriptionDiscountPercent(),
+            variant.calculateSubscriptionPriceClp(),
+            variant.getStock()
+        );
+    }
+
+    public OrderResponse toOrderResponse(Order order) {
+        List<OrderItemResponse> itemDtos = order.getItems().stream()
+            .map(item -> new OrderItemResponse(
+                item.getId(),
+                item.getVariant().getId(),
+                item.getVariant().getProduct().getName(),
+                item.getVariant().getProduct().getBrand(),
+                item.getVariant().getWeightKg(),
+                item.getVariant().getSku(),
+                item.getQuantity(),
+                item.getUnitPriceClp(),
+                item.getUnitPriceClp() * item.getQuantity(),
+                item.isSubscription()
+            ))
+            .toList();
+
+        PaymentSummaryResponse paymentDto = order.getPaymentTransactions().stream()
+            .findFirst()
+            .map(tx -> new PaymentSummaryResponse(
+                tx.getId(),
+                tx.getPaymentMethod(),
+                tx.getStatus(),
+                tx.getAmountClp(),
+                tx.getWebpayToken(),
+                tx.getAuthorizationCode(),
+                tx.getPaymentTypeCode(),
+                tx.getInstallmentsNumber(),
+                tx.getCardNumber(),
+                tx.getTransferReceiptUrl(),
+                tx.getWalletProvider(),
+                tx.getTransactionDate()
+            ))
+            .orElse(null);
+
+        return new OrderResponse(
+            order.getId(),
+            order.getOrderNumber(),
+            order.getCustomerName(),
+            order.getCustomerEmail(),
+            order.getCustomerWhatsapp(),
+            order.getShippingAddress(),
+            order.getCommune(),
+            order.getDeliveryType(),
+            order.getScheduledDeliveryDate(),
+            order.getDeliveryTimeWindow(),
+            order.getSubtotalClp(),
+            order.getShippingCostClp(),
+            order.getTotalClp(),
+            order.getOrderStatus(),
+            order.getCreatedAt(),
+            itemDtos,
+            paymentDto
+        );
+    }
+
+    public SubscriptionResponse toSubscriptionResponse(Subscription sub) {
+        ProductVariant variant = sub.getVariant();
+        Product product = variant.getProduct();
+        return new SubscriptionResponse(
+            sub.getId(),
+            variant.getId(),
+            product.getName(),
+            product.getBrand(),
+            product.getImageUrl(),
+            variant.getWeightKg(),
+            variant.getPriceClp(),
+            variant.calculateSubscriptionPriceClp(),
+            variant.getSubscriptionDiscountPercent(),
+            sub.getFrequencyDays(),
+            sub.getPreferredDeliveryDay(),
+            sub.getNextBillingDate(),
+            sub.isActive()
+        );
+    }
+}

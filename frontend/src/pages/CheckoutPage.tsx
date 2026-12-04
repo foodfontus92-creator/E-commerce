@@ -1,0 +1,564 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  CreditCard,
+  Landmark,
+  Banknote,
+  Smartphone,
+  Wallet,
+  Copy,
+  Check,
+  AlertCircle,
+  Lock,
+  Store,
+  Truck,
+} from 'lucide-react';
+import { api, extractErrorMessage } from '../lib/api';
+import {
+  RM_COMMUNES,
+  formatClp,
+  formatWeight,
+  isValidChileanWhatsapp,
+} from '../lib/format';
+import { computeCartTotals, useCartStore } from '../store/useCartStore';
+import { useAuthStore } from '../store/useAuthStore';
+import { DeliverySlotPicker } from '../components/DeliverySlotPicker';
+import type {
+  BankDetailsResponse,
+  DeliveryType,
+  OrderResponse,
+  PaymentMethod,
+  WebpayInitResponse,
+} from '../types/api';
+
+function todaySantiagoIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export function CheckoutPage() {
+  const navigate = useNavigate();
+  const items = useCartStore((s) => s.items);
+  const clearCart = useCartStore((s) => s.clearCart);
+  const user = useAuthStore((s) => s.user);
+
+  const [customerName, setCustomerName] = useState(user?.fullName ?? '');
+  const [customerEmail, setCustomerEmail] = useState(user?.email ?? '');
+  const [customerWhatsapp, setCustomerWhatsapp] = useState(user?.phoneWhatsapp ?? '+569');
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>('DELIVERY');
+  const [shippingAddress, setShippingAddress] = useState(user?.address ?? '');
+  const [commune, setCommune] = useState(user?.commune ?? 'Providencia');
+  const [scheduledDeliveryDate, setScheduledDeliveryDate] = useState('');
+  const [pickupDate, setPickupDate] = useState(todaySantiagoIso());
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('WEBPAY_PLUS');
+  const [walletProvider, setWalletProvider] = useState('MACH');
+  const [transferReceiptUrl, setTransferReceiptUrl] = useState('');
+  const [bankDetails, setBankDetails] = useState<BankDetailsResponse | null>(null);
+  const [copiedBank, setCopiedBank] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<BankDetailsResponse>('/payments/bank-details')
+      .then((res) => setBankDetails(res.data))
+      .catch(() => {});
+  }, []);
+
+  const isStorePickup = deliveryType === 'STORE_PICKUP';
+  const totals = computeCartTotals(items, isStorePickup);
+
+  if (items.length === 0) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-extrabold text-ink">Tu carrito está vacío</h1>
+        <p className="mt-2 text-sm text-ink/70">
+          Agrega alimento para tu perro o gato antes de pasar por caja.
+        </p>
+        <Link
+          to="/"
+          className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
+        >
+          Volver al catálogo
+        </Link>
+      </div>
+    );
+  }
+
+  const handleCopyBankData = async () => {
+    if (!bankDetails) return;
+    const text = [
+      `Banco: ${bankDetails.bankName}`,
+      `Tipo: ${bankDetails.accountType}`,
+      `N° Cuenta: ${bankDetails.accountNumber}`,
+      `Titular: ${bankDetails.accountHolder}`,
+      `RUT: ${bankDetails.accountRut}`,
+      `Correo: ${bankDetails.accountEmail}`,
+      `Monto: ${formatClp(totals.totalClp)}`,
+    ].join('\n');
+    await navigator.clipboard.writeText(text);
+    setCopiedBank(true);
+    setTimeout(() => setCopiedBank(false), 2000);
+  };
+
+  const submitHiddenWebpayForm = (url: string, tokenWs: string) => {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = url;
+    form.style.display = 'none';
+
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'token_ws';
+    input.value = tokenWs;
+
+    form.appendChild(input);
+    document.body.appendChild(form);
+    form.submit();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!isValidChileanWhatsapp(customerWhatsapp)) {
+      setError('El WhatsApp debe tener formato chileno válido: +569XXXXXXXX (12 caracteres).');
+      return;
+    }
+
+    const effectiveDate = isStorePickup ? pickupDate : scheduledDeliveryDate;
+    if (!effectiveDate) {
+      setError('Debes seleccionar una fecha de despacho o retiro.');
+      return;
+    }
+    if (!isStorePickup && !shippingAddress.trim()) {
+      setError('Debes ingresar la dirección de entrega.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { data: order } = await api.post<OrderResponse>('/orders', {
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim(),
+        customerWhatsapp: customerWhatsapp.trim(),
+        deliveryType,
+        shippingAddress: isStorePickup ? undefined : shippingAddress.trim(),
+        commune: isStorePickup ? undefined : commune,
+        scheduledDeliveryDate: effectiveDate,
+        paymentMethod,
+        walletProvider: paymentMethod === 'DIGITAL_WALLET' ? walletProvider : undefined,
+        transferReceiptUrl:
+          paymentMethod === 'BANK_TRANSFER' && transferReceiptUrl.trim()
+            ? transferReceiptUrl.trim()
+            : undefined,
+        items: items.map((i) => ({
+          variantId: i.variantId,
+          quantity: i.quantity,
+          isSubscription: i.isSubscription,
+        })),
+      });
+
+      if (paymentMethod === 'WEBPAY_PLUS') {
+        const { data: webpay } = await api.post<WebpayInitResponse>('/payments/webpay/init', {
+          orderId: order.id,
+        });
+        submitHiddenWebpayForm(webpay.url, webpay.tokenWs);
+        return;
+      }
+
+      clearCart();
+      navigate(`/checkout/confirmation/${order.orderNumber}`);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No pudimos procesar tu pedido. Revisa los datos.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-6">
+        <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">Finalizar Compra</h1>
+        <p className="mt-1 text-sm text-ink/65">
+          Programa tu despacho Lunes, Miércoles o Viernes y elige tu medio de pago.
+        </p>
+      </div>
+
+      {error && (
+        <div className="mb-6 flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="grid gap-8 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          {/* 1. Datos de contacto */}
+          <section className="rounded-3xl border border-sage-200 bg-white p-6 shadow-xs">
+            <h2 className="text-base font-extrabold text-ink">1. Datos de contacto</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-ink/75">Nombre completo</label>
+                <input
+                  required
+                  type="text"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Ej. Valentina Muñoz"
+                  className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-ink/75">Correo electrónico</label>
+                <input
+                  required
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="nombre@correo.cl"
+                  className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-ink/75">
+                  WhatsApp (+569XXXXXXXX)
+                </label>
+                <input
+                  required
+                  type="tel"
+                  value={customerWhatsapp}
+                  onChange={(e) => setCustomerWhatsapp(e.target.value)}
+                  placeholder="+56912345678"
+                  className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Entrega y corte horario */}
+          <section className="rounded-3xl border border-sage-200 bg-white p-6 shadow-xs">
+            <h2 className="text-base font-extrabold text-ink">
+              2. Tipo de entrega y fecha programada
+            </h2>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setDeliveryType('DELIVERY')}
+                className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                  !isStorePickup
+                    ? 'border-sage-600 bg-sage-50 text-ink'
+                    : 'border-sage-200 bg-oat text-ink/75'
+                }`}
+              >
+                <Truck className="h-5 w-5 text-sage-600" />
+                <div>
+                  <span className="block text-sm font-extrabold">Despacho a domicilio</span>
+                  <span className="block text-xs text-ink/65">
+                    Lun / Mié / Vie · 10:00–18:00
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeliveryType('STORE_PICKUP')}
+                className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                  isStorePickup
+                    ? 'border-sage-600 bg-sage-50 text-ink'
+                    : 'border-sage-200 bg-oat text-ink/75'
+                }`}
+              >
+                <Store className="h-5 w-5 text-terracotta-500" />
+                <div>
+                  <span className="block text-sm font-extrabold">Retiro en tienda ($0)</span>
+                  <span className="block text-xs text-ink/65">
+                    Av. Providencia 1840 · Cualquier día
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {!isStorePickup ? (
+              <div className="mt-5 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-ink/75">Comuna (RM)</label>
+                    <select
+                      value={commune}
+                      onChange={(e) => setCommune(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
+                    >
+                      {RM_COMMUNES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink/75">
+                      Dirección (Calle, número, depto)
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      value={shippingAddress}
+                      onChange={(e) => setShippingAddress(e.target.value)}
+                      placeholder="Ej. Av. Pocuro 2145, Depto 302"
+                      className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-bold text-ink/75">
+                    Selecciona tu fecha de reparto disponible
+                  </label>
+                  <DeliverySlotPicker
+                    selectedDate={scheduledDeliveryDate}
+                    onSelectDate={setScheduledDeliveryDate}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 rounded-2xl border border-sage-200 bg-oat p-4">
+                <label className="block text-xs font-bold text-ink/75">
+                  Fecha estimada de retiro en Av. Providencia 1840 (10:00 - 19:00 hrs)
+                </label>
+                <input
+                  required
+                  type="date"
+                  min={todaySantiagoIso()}
+                  value={pickupDate}
+                  onChange={(e) => setPickupDate(e.target.value)}
+                  className="mt-2 rounded-xl border border-sage-200 bg-white px-3.5 py-2 text-sm font-semibold focus:border-sage-500 focus:outline-none"
+                />
+              </div>
+            )}
+          </section>
+
+          {/* 3. Medio de pago */}
+          <section className="rounded-3xl border border-sage-200 bg-white p-6 shadow-xs">
+            <h2 className="text-base font-extrabold text-ink">3. Medio de pago</h2>
+
+            <div className="mt-4 space-y-2.5">
+              {[
+                {
+                  id: 'WEBPAY_PLUS' as PaymentMethod,
+                  title: 'Webpay Plus (Transbank)',
+                  desc: 'Tarjetas de Débito (Redcompra), Crédito y Prepago en cuotas.',
+                  icon: CreditCard,
+                },
+                {
+                  id: 'BANK_TRANSFER' as PaymentMethod,
+                  title: 'Transferencia Bancaria Directa',
+                  desc: 'Transfiere a nuestra cuenta y sube el comprobante para verificación.',
+                  icon: Landmark,
+                },
+                {
+                  id: 'CASH_ON_DELIVERY' as PaymentMethod,
+                  title: 'Efectivo contra entrega',
+                  desc: 'Paga directamente al repartidor al recibir tu pedido en ruta.',
+                  icon: Banknote,
+                },
+                {
+                  id: 'POS_ON_DELIVERY' as PaymentMethod,
+                  title: 'POS móvil / Redcompra al recibir',
+                  desc: 'Pagas con tarjeta en el POS inalámbrico de nuestro repartidor.',
+                  icon: Smartphone,
+                },
+                {
+                  id: 'DIGITAL_WALLET' as PaymentMethod,
+                  title: 'Billetera Digital (Mach / Tenpo / Apple Pay / Google Pay)',
+                  desc: 'Pago rápido desde tu billetera favorita.',
+                  icon: Wallet,
+                },
+              ].map((method) => {
+                const selected = paymentMethod === method.id;
+                return (
+                  <button
+                    key={method.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(method.id)}
+                    className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition ${
+                      selected
+                        ? 'border-sage-600 bg-sage-50'
+                        : 'border-sage-200 bg-oat/50 hover:border-sage-400'
+                    }`}
+                  >
+                    <method.icon
+                      className={`mt-0.5 h-5 w-5 shrink-0 ${
+                        selected ? 'text-sage-600' : 'text-ink/50'
+                      }`}
+                    />
+                    <div className="flex-1">
+                      <span className="block text-sm font-extrabold text-ink">
+                        {method.title}
+                      </span>
+                      <span className="block text-xs text-ink/65">{method.desc}</span>
+                    </div>
+                    <div
+                      className={`mt-1 h-4 w-4 rounded-full border-2 ${
+                        selected ? 'border-sage-600 bg-sage-600' : 'border-sage-300'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            {paymentMethod === 'BANK_TRANSFER' && bankDetails && (
+              <div className="mt-4 rounded-2xl border border-sage-200 bg-sage-50 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-sage-700">
+                    Datos para Transferencia Electrónica
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyBankData}
+                    className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 font-bold text-sage-700 shadow-xs hover:bg-sage-100"
+                  >
+                    {copiedBank ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedBank ? 'Copiado' : 'Copiar datos'}</span>
+                  </button>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-ink/80">
+                  <dt className="font-semibold">Banco:</dt>
+                  <dd>{bankDetails.bankName}</dd>
+                  <dt className="font-semibold">Tipo:</dt>
+                  <dd>{bankDetails.accountType}</dd>
+                  <dt className="font-semibold">N° Cuenta:</dt>
+                  <dd className="font-mono font-bold">{bankDetails.accountNumber}</dd>
+                  <dt className="font-semibold">Titular / RUT:</dt>
+                  <dd>
+                    {bankDetails.accountHolder} ({bankDetails.accountRut})
+                  </dd>
+                  <dt className="font-semibold">Email aviso:</dt>
+                  <dd>{bankDetails.accountEmail}</dd>
+                </dl>
+                <div className="mt-3">
+                  <label className="block font-bold text-ink/75">
+                    Enlace o N° de comprobante (opcional, también puedes subirlo después)
+                  </label>
+                  <input
+                    type="text"
+                    value={transferReceiptUrl}
+                    onChange={(e) => setTransferReceiptUrl(e.target.value)}
+                    placeholder="Ej. Comprobante #884920 o URL de imagen"
+                    className="mt-1 w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === 'DIGITAL_WALLET' && (
+              <div className="mt-4 rounded-2xl border border-sage-200 bg-oat p-4">
+                <label className="block text-xs font-bold text-ink/75">
+                  Selecciona tu billetera digital
+                </label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {['MACH', 'TENPO', 'APPLE_PAY', 'GOOGLE_PAY'].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setWalletProvider(w)}
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                        walletProvider === w
+                          ? 'border-sage-600 bg-sage-500 text-white'
+                          : 'border-sage-200 bg-white text-ink'
+                      }`}
+                    >
+                      {w.replace('_', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Resumen lateral */}
+        <aside className="lg:col-span-5">
+          <div className="sticky top-28 rounded-3xl border border-sage-200 bg-white p-6 shadow-sm">
+            <h2 className="text-lg font-extrabold text-ink">Resumen del Pedido</h2>
+
+            <div className="mt-4 divide-y divide-sage-100">
+              {items.map((item) => {
+                const unitPrice = item.isSubscription
+                  ? item.subscriptionPriceClp
+                  : item.priceClp;
+                return (
+                  <div
+                    key={`${item.variantId}-${item.isSubscription}`}
+                    className="flex items-center justify-between gap-3 py-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-ink">
+                        {item.quantity}x {item.productName}
+                      </p>
+                      <p className="text-xs text-ink/60">
+                        {formatWeight(item.weightKg)}
+                        {item.isSubscription ? ' · Suscripción mensual' : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-bold text-ink">
+                      {formatClp(unitPrice * item.quantity)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 space-y-2 border-t border-sage-200 pt-4 text-sm">
+              {totals.subscriptionSavingsClp > 0 && (
+                <div className="flex justify-between text-xs font-bold text-terracotta-600">
+                  <span>Ahorro suscripción</span>
+                  <span>-{formatClp(totals.subscriptionSavingsClp)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink/75">
+                <span>Subtotal</span>
+                <span className="font-semibold">{formatClp(totals.subtotalClp)}</span>
+              </div>
+              <div className="flex justify-between text-ink/75">
+                <span>Costo de envío</span>
+                <span className="font-semibold">
+                  {totals.shippingCostClp === 0 ? 'Gratis' : formatClp(totals.shippingCostClp)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-sage-100 pt-3 text-lg font-extrabold text-ink">
+                <span>Total a pagar</span>
+                <span>{formatClp(totals.totalClp)}</span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-terracotta-500 px-6 py-4 text-sm font-extrabold text-white shadow-md transition hover:bg-terracotta-600 disabled:opacity-60"
+            >
+              <Lock className="h-4 w-4" />
+              <span>
+                {submitting
+                  ? 'Procesando pedido...'
+                  : paymentMethod === 'WEBPAY_PLUS'
+                  ? `Pagar ${formatClp(totals.totalClp)} con Webpay Plus`
+                  : `Confirmar pedido (${formatClp(totals.totalClp)})`}
+              </span>
+            </button>
+            <p className="mt-3 text-center text-[11px] text-ink/55">
+              Transacción validada en tiempo real con reglas de corte 14:00 hrs Santiago.
+            </p>
+          </div>
+        </aside>
+      </form>
+    </div>
+  );
+}

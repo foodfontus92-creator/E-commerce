@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:patitas_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+app:
+  seed:
+    enabled: false
+  jwt:
+    secret: test-hs512-ultra-secret-signing-key-2026-chile-ecommerce-min-64-bytes-entropy!
+    issuer: patitas-ecommerce-api
+    audience: patitas-ecommerce-web
+    access-expiration-ms: 900000
+    refresh-expiration-ms: 604800000
+  cookie:
+    secure: true
+    same-site: Strict
+  rate-limit:
+    enabled: true
+    login-max-per-minute: 5
+    register-max-per-minute: 5
+    orders-max-per-minute: 10
+  webpay:
+    env: TEST
+    commerce-code: "597055555532"
+    api-key: "579B532A7440BB0C9079D294D2E7B64D"
+    return-url: "http://localhost:8080/api/v1/payments/webpay/return"

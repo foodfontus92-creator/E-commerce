@@ -1,0 +1,32 @@
+package cl.patitas.ecommerce.repository;
+
+import cl.patitas.ecommerce.domain.entity.Product;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.lang.Nullable;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpecificationExecutor<Product> {
+
+    @Override
+    @EntityGraph(attributePaths = {"variants"})
+    List<Product> findAll(@Nullable Specification<Product> spec, Sort sort);
+
+    @Override
+    @EntityGraph(attributePaths = {"variants"})
+    List<Product> findAll();
+
+    @EntityGraph(attributePaths = {"variants"})
+    Optional<Product> findBySlug(String slug);
+
+    @EntityGraph(attributePaths = {"variants"})
+    Optional<Product> findWithVariantsById(UUID id);
+
+    boolean existsBySlug(String slug);
+}
