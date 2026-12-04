@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/v1/superadmin/tenants")
+@RequestMapping("/api/v1/superadmin")
 @PreAuthorize("hasRole('SUPER_ADMIN')")
 public class SuperAdminTenantController {
 
@@ -21,19 +21,25 @@ public class SuperAdminTenantController {
         this.tenantService = tenantService;
     }
 
-    @GetMapping
+    @GetMapping("/metrics")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<PlatformMetricsResponse> getPlatformMetrics() {
+        return ResponseEntity.ok(tenantService.getPlatformMetrics());
+    }
+
+    @GetMapping("/tenants")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<TenantSummaryResponse>> listTenants() {
         return ResponseEntity.ok(tenantService.listAllTenants());
     }
 
-    @PostMapping
+    @PostMapping("/tenants")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<TenantSummaryResponse> createTenant(@Valid @RequestBody CreateTenantRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(tenantService.createTenantWithAdmin(request));
     }
 
-    @PatchMapping("/{id}")
+    @PatchMapping("/tenants/{id}")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<TenantSummaryResponse> updateTenant(
         @PathVariable Long id,
@@ -42,12 +48,21 @@ public class SuperAdminTenantController {
         return ResponseEntity.ok(tenantService.updateTenant(id, request));
     }
 
-    @PatchMapping("/{id}/status")
+    @PatchMapping("/tenants/{id}/status")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<TenantSummaryResponse> updateTenantStatus(
         @PathVariable Long id,
         @Valid @RequestBody UpdateTenantStatusRequest request
     ) {
         return ResponseEntity.ok(tenantService.updateTenantStatus(id, request.active()));
+    }
+
+    @PatchMapping("/tenants/{id}/admin-password")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<AdminPasswordResetResponse> resetTenantAdminPassword(
+        @PathVariable Long id,
+        @Valid @RequestBody ResetAdminPasswordRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.resetTenantAdminPassword(id, request.newPassword()));
     }
 }

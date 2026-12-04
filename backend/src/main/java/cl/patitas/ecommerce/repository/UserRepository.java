@@ -11,5 +11,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByTenantIdAndEmailIgnoreCase(Long tenantId, String email);
     boolean existsByTenantIdAndEmailIgnoreCase(Long tenantId, String email);
     Optional<User> findFirstByEmailIgnoreCaseAndRole(String email, Role role);
+    Optional<User> findFirstByTenantIdAndRoleOrderByCreatedAtAsc(Long tenantId, Role role);
     Optional<User> findByIdAndTenantId(UUID id, Long tenantId);
 }

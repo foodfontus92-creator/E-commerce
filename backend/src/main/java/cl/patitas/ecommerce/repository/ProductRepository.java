@@ -6,6 +6,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.lang.Nullable;
 
 import java.util.List;
@@ -30,4 +31,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     boolean existsByTenantIdAndSlug(Long tenantId, String slug);
 
     long countByTenantId(Long tenantId);
+
+    @Query("select p.tenantId, count(p) from Product p group by p.tenantId")
+    List<Object[]> countProductsGroupedByTenant();
 }

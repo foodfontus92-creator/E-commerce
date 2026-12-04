@@ -6,6 +6,8 @@ import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.dto.TenantDtos.*;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
+import cl.patitas.ecommerce.repository.OrderRepository;
+import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
@@ -14,25 +16,35 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class TenantService {
 
     private final TenantRepository tenantRepository;
     private final UserRepository userRepository;
+    private final ProductRepository productRepository;
+    private final OrderRepository orderRepository;
     private final PasswordEncoder passwordEncoder;
     private final InputSanitizer inputSanitizer;
 
     public TenantService(
         TenantRepository tenantRepository,
         UserRepository userRepository,
+        ProductRepository productRepository,
+        OrderRepository orderRepository,
         PasswordEncoder passwordEncoder,
         InputSanitizer inputSanitizer
     ) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
+        this.productRepository = productRepository;
+        this.orderRepository = orderRepository;
         this.passwordEncoder = passwordEncoder;
         this.inputSanitizer = inputSanitizer;
     }
@@ -54,9 +66,48 @@ public class TenantService {
 
     @Transactional(readOnly = true)
     public List<TenantSummaryResponse> listAllTenants() {
+        Map<Long, Long> productCounts = toCountMap(productRepository.countProductsGroupedByTenant());
+        Map<Long, Long> orderCounts = toCountMap(orderRepository.countOrdersGroupedByTenant());
+
         return tenantRepository.findAllByOrderByIdAsc().stream()
-            .map(this::toSummary)
+            .map(t -> toSummary(
+                t,
+                productCounts.getOrDefault(t.getId(), 0L),
+                orderCounts.getOrDefault(t.getId(), 0L)
+            ))
             .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PlatformMetricsResponse getPlatformMetrics() {
+        List<Tenant> tenants = tenantRepository.findAll();
+        long totalTenants = tenants.size();
+        long activeTenants = tenants.stream().filter(Tenant::isActive).count();
+        long suspendedTenants = totalTenants - activeTenants;
+
+        Map<String, Long> tenantsByPlan = new LinkedHashMap<>();
+        tenantsByPlan.put("BASIC", 0L);
+        tenantsByPlan.put("PRO", 0L);
+        tenantsByPlan.put("ENTERPRISE", 0L);
+        for (Tenant tenant : tenants) {
+            String planKey = hasText(tenant.getPlan())
+                ? tenant.getPlan().trim().toUpperCase(Locale.ROOT)
+                : "PRO";
+            tenantsByPlan.merge(planKey, 1L, Long::sum);
+        }
+
+        long totalGlobalOrders = orderRepository.count();
+        Long rawRevenue = orderRepository.sumGrossRevenueClp();
+        BigDecimal totalGrossRevenue = BigDecimal.valueOf(rawRevenue != null ? rawRevenue : 0L);
+
+        return new PlatformMetricsResponse(
+            totalTenants,
+            activeTenants,
+            suspendedTenants,
+            totalGlobalOrders,
+            totalGrossRevenue,
+            tenantsByPlan
+        );
     }
 
     @Transactional
@@ -95,7 +146,7 @@ public class TenantService {
         admin.setRole(Role.ROLE_ADMIN);
         userRepository.save(admin);
 
-        return toSummary(savedTenant);
+        return toSummary(savedTenant, 0L, 0L);
     }
 
     @Transactional
@@ -140,7 +191,12 @@ public class TenantService {
             tenant.setWebpayEnv(request.webpayEnv().trim().toUpperCase(Locale.ROOT));
         }
 
-        return toSummary(tenantRepository.save(tenant));
+        Tenant saved = tenantRepository.save(tenant);
+        return toSummary(
+            saved,
+            productRepository.countByTenantId(tenantId),
+            orderRepository.countByTenantId(tenantId)
+        );
     }
 
     @Transactional
@@ -148,10 +204,34 @@ public class TenantService {
         Tenant tenant = tenantRepository.findById(tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
         tenant.setActive(active);
-        return toSummary(tenantRepository.save(tenant));
+        Tenant saved = tenantRepository.save(tenant);
+        return toSummary(
+            saved,
+            productRepository.countByTenantId(tenantId),
+            orderRepository.countByTenantId(tenantId)
+        );
     }
 
-    private TenantSummaryResponse toSummary(Tenant t) {
+    @Transactional
+    public AdminPasswordResetResponse resetTenantAdminPassword(Long tenantId, String newPassword) {
+        tenantRepository.findById(tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
+
+        User primaryAdmin = userRepository
+            .findFirstByTenantIdAndRoleOrderByCreatedAtAsc(tenantId, Role.ROLE_ADMIN)
+            .orElseThrow(() -> new ResourceNotFoundException("La tienda no tiene un administrador principal registrado."));
+
+        primaryAdmin.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(primaryAdmin);
+
+        return new AdminPasswordResetResponse(
+            tenantId,
+            primaryAdmin.getEmail(),
+            "Contraseña del administrador actualizada correctamente."
+        );
+    }
+
+    private TenantSummaryResponse toSummary(Tenant t, long productCount, long orderCount) {
         return new TenantSummaryResponse(
             t.getId(),
             t.getSlug(),
@@ -164,8 +244,20 @@ public class TenantService {
             t.getPlan(),
             t.getWebpayEnv(),
             hasText(t.getWebpayCommerceCode()) && hasText(t.getWebpayApiKey()),
+            productCount,
+            orderCount,
             t.getCreatedAt()
         );
+    }
+
+    private Map<Long, Long> toCountMap(List<Object[]> rows) {
+        Map<Long, Long> map = new HashMap<>();
+        for (Object[] row : rows) {
+            if (row[0] instanceof Number tenantIdNum && row[1] instanceof Number countNum) {
+                map.put(tenantIdNum.longValue(), countNum.longValue());
+            }
+        }
+        return map;
     }
 
     private String cleanOptionalHost(String raw) {

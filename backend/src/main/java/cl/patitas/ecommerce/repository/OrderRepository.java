@@ -53,4 +53,29 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         @Param("fromDate") LocalDate fromDate,
         @Param("toDate") LocalDate toDate
     );
+
+    long countByTenantId(Long tenantId);
+
+    @Query("select o.tenantId, count(o) from Order o group by o.tenantId")
+    List<Object[]> countOrdersGroupedByTenant();
+
+    @Query("""
+        select coalesce(sum(o.totalClp), 0)
+        from Order o
+        where o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.CANCELLED
+          and (
+            o.orderStatus in (
+              cl.patitas.ecommerce.domain.enums.OrderStatus.CONFIRMED,
+              cl.patitas.ecommerce.domain.enums.OrderStatus.PREPARING,
+              cl.patitas.ecommerce.domain.enums.OrderStatus.OUT_FOR_DELIVERY,
+              cl.patitas.ecommerce.domain.enums.OrderStatus.DELIVERED
+            )
+            or exists (
+              select 1 from PaymentTransaction pt
+              where pt.order = o
+                and pt.status = cl.patitas.ecommerce.domain.enums.PaymentStatus.APPROVED
+            )
+          )
+    """)
+    Long sumGrossRevenueClp();
 }

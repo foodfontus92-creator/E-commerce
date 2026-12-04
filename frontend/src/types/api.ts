@@ -269,7 +269,18 @@ export interface TenantSummary {
   plan: string;
   webpayEnv: string | null;
   hasCustomWebpayCredentials: boolean;
+  productCount: number;
+  orderCount: number;
   createdAt: string;
+}
+
+export interface PlatformMetrics {
+  totalTenants: number;
+  activeTenants: number;
+  suspendedTenants: number;
+  totalGlobalOrders: number;
+  totalGrossRevenue: number;
+  tenantsByPlan: Record<string, number>;
 }
 
 export interface CreateTenantPayload {
@@ -304,4 +315,14 @@ export interface UpdateTenantPayload {
 
 export interface UpdateTenantStatusPayload {
   active: boolean;
+}
+
+export interface ResetAdminPasswordPayload {
+  newPassword: string;
+}
+
+export interface AdminPasswordResetResponse {
+  tenantId: number;
+  adminEmail: string;
+  message: string;
 }

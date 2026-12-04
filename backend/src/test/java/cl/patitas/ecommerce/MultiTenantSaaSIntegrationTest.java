@@ -1,12 +1,15 @@
 package cl.patitas.ecommerce;
 
 import cl.patitas.ecommerce.config.ClockConfig;
+import cl.patitas.ecommerce.domain.entity.Order;
 import cl.patitas.ecommerce.domain.entity.Product;
 import cl.patitas.ecommerce.domain.entity.ProductVariant;
 import cl.patitas.ecommerce.domain.entity.Tenant;
 import cl.patitas.ecommerce.domain.entity.User;
+import cl.patitas.ecommerce.domain.enums.DeliveryType;
 import cl.patitas.ecommerce.domain.enums.FoodType;
 import cl.patitas.ecommerce.domain.enums.LifeStage;
+import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PetType;
 import cl.patitas.ecommerce.domain.enums.Role;
 import cl.patitas.ecommerce.repository.OrderRepository;
@@ -33,6 +36,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -258,5 +262,99 @@ class MultiTenantSaaSIntegrationTest {
                 .content("{\"active\":true}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    void superAdminMetricsAndAdminPasswordResetWorkWithRealData() throws Exception {
+        // Crear orden confirmada en patitas y orden anulada para validar filtro de GMV
+        Order confirmedOrder = new Order();
+        confirmedOrder.setTenantId(patitasId);
+        confirmedOrder.setOrderNumber("PAT-CONF-001");
+        confirmedOrder.setCustomerName("Cliente Uno");
+        confirmedOrder.setCustomerEmail("c1@patitascl.cl");
+        confirmedOrder.setCustomerWhatsapp("+56911112222");
+        confirmedOrder.setDeliveryType(DeliveryType.STORE_PICKUP);
+        confirmedOrder.setScheduledDeliveryDate(LocalDate.of(2026, 5, 4));
+        confirmedOrder.setDeliveryTimeWindow("10:00 - 18:00");
+        confirmedOrder.setSubtotalClp(45000);
+        confirmedOrder.setShippingCostClp(0);
+        confirmedOrder.setTotalClp(45000);
+        confirmedOrder.setOrderStatus(OrderStatus.CONFIRMED);
+        orderRepository.save(confirmedOrder);
+
+        Order cancelledOrder = new Order();
+        cancelledOrder.setTenantId(patitasId);
+        cancelledOrder.setOrderNumber("PAT-CANC-002");
+        cancelledOrder.setCustomerName("Cliente Dos");
+        cancelledOrder.setCustomerEmail("c2@patitascl.cl");
+        cancelledOrder.setCustomerWhatsapp("+56933334444");
+        cancelledOrder.setDeliveryType(DeliveryType.STORE_PICKUP);
+        cancelledOrder.setScheduledDeliveryDate(LocalDate.of(2026, 5, 4));
+        cancelledOrder.setDeliveryTimeWindow("10:00 - 18:00");
+        cancelledOrder.setSubtotalClp(20000);
+        cancelledOrder.setShippingCostClp(0);
+        cancelledOrder.setTotalClp(20000);
+        cancelledOrder.setOrderStatus(OrderStatus.CANCELLED);
+        orderRepository.save(cancelledOrder);
+
+        Tenant secondTenant = new Tenant();
+        secondTenant.setSlug("huellitas-vip");
+        secondTenant.setName("Huellitas VIP");
+        secondTenant.setActive(false);
+        secondTenant.setPlan("ENTERPRISE");
+        tenantRepository.save(secondTenant);
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"AdminPatitas2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie adminCookie = adminLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        mockMvc.perform(get("/api/v1/superadmin/metrics").cookie(adminCookie))
+            .andExpect(status().isForbidden());
+
+        MvcResult superLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"superadmin@fodtech.cl\",\"password\":\"SuperAdminFodtech2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie superCookie = superLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        mockMvc.perform(get("/api/v1/superadmin/metrics").cookie(superCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalTenants").value(2))
+            .andExpect(jsonPath("$.activeTenants").value(1))
+            .andExpect(jsonPath("$.suspendedTenants").value(1))
+            .andExpect(jsonPath("$.totalGlobalOrders").value(2))
+            .andExpect(jsonPath("$.totalGrossRevenue").value(45000))
+            .andExpect(jsonPath("$.tenantsByPlan.PRO").value(1))
+            .andExpect(jsonPath("$.tenantsByPlan.ENTERPRISE").value(1));
+
+        mockMvc.perform(get("/api/v1/superadmin/tenants").cookie(superCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].productCount").value(1))
+            .andExpect(jsonPath("$[0].orderCount").value(2));
+
+        // Validar longitud mínima de 8 caracteres
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + patitasId + "/admin-password")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"newPassword\":\"short\"}"))
+            .andExpect(status().isBadRequest());
+
+        // Restablecer contraseña del admin principal y verificar login con la nueva clave
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + patitasId + "/admin-password")
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"newPassword\":\"NuevaClave2026!\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.tenantId").value(patitasId))
+            .andExpect(jsonPath("$.adminEmail").value("admin@patitascl.cl"));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"NuevaClave2026!\"}"))
+            .andExpect(status().isOk());
     }
 }

@@ -6,7 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 public final class TenantDtos {
     private TenantDtos() {}
@@ -31,7 +33,18 @@ public final class TenantDtos {
         String plan,
         String webpayEnv,
         boolean hasCustomWebpayCredentials,
+        long productCount,
+        long orderCount,
         OffsetDateTime createdAt
+    ) {}
+
+    public record PlatformMetricsResponse(
+        long totalTenants,
+        long activeTenants,
+        long suspendedTenants,
+        long totalGlobalOrders,
+        BigDecimal totalGrossRevenue,
+        Map<String, Long> tenantsByPlan
     ) {}
 
     public record CreateTenantRequest(
@@ -119,5 +132,17 @@ public final class TenantDtos {
     public record UpdateTenantStatusRequest(
         @NotNull(message = "El estado active es obligatorio.")
         Boolean active
+    ) {}
+
+    public record ResetAdminPasswordRequest(
+        @NotBlank(message = "La nueva contraseña es obligatoria.")
+        @Size(min = 8, max = 100, message = "La nueva contraseña debe tener al menos 8 caracteres.")
+        String newPassword
+    ) {}
+
+    public record AdminPasswordResetResponse(
+        Long tenantId,
+        String adminEmail,
+        String message
     ) {}
 }

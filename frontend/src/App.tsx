@@ -24,8 +24,17 @@ function AppShell() {
   const errorStatus = useTenantStore((s) => s.errorStatus);
   const fetchStorefrontConfig = useTenantStore((s) => s.fetchStorefrontConfig);
 
+  const isSuperAdminRoute = location.pathname.startsWith('/superadmin');
   const isPlatformRoute =
-    location.pathname.startsWith('/superadmin') || location.pathname.startsWith('/login');
+    isSuperAdminRoute || location.pathname.startsWith('/login');
+
+  if (isSuperAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/superadmin" element={<SuperAdminPage />} />
+      </Routes>
+    );
+  }
 
   if (tenantLoading && !isPlatformRoute) {
     return (
