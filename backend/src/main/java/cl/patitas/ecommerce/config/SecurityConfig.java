@@ -38,7 +38,7 @@ public class SecurityConfig {
             + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             + "font-src 'self' https://fonts.gstatic.com; "
             + "img-src 'self' data: https://images.unsplash.com; "
-            + "connect-src 'self' https://webpay3gint.transbank.cl https://webpay3g.transbank.cl; "
+            + "connect-src 'self' https://api-tienda.fodtech.cl https://webpay3gint.transbank.cl https://webpay3g.transbank.cl; "
             + "form-action 'self' https://webpay3gint.transbank.cl https://webpay3g.transbank.cl; "
             + "frame-ancestors 'none'; "
             + "object-src 'none'; "
@@ -91,7 +91,8 @@ public class SecurityConfig {
                     "/api/v1/auth/refresh",
                     "/api/v1/auth/logout"
                 ).permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/**", "/api/v1/delivery-slots/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/delivery-slots/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/orders").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/my-orders").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/{orderNumber}").permitAll()

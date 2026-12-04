@@ -1,3 +1,5 @@
+name: fodtech-tienda-saas
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -9,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       TZ: America/Santiago
     ports:
-      - "5434:5432"
+      - "5435:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -20,7 +22,6 @@ services:
       retries: 10
 
   backend:
-    profiles: ["full"]
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -30,6 +31,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms256m -Xmx512m"
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
@@ -39,26 +41,25 @@ services:
       WEBPAY_ENV: ${WEBPAY_ENV:-TEST}
       WEBPAY_COMMERCE_CODE: ${WEBPAY_COMMERCE_CODE:-597055555532}
       WEBPAY_API_KEY: ${WEBPAY_API_KEY:-579B532A7440BB0C9079D294D2E7B64D}
-      WEBPAY_RETURN_URL: ${WEBPAY_RETURN_URL:-http://localhost:8080/api/v1/payments/webpay/return}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      WEBPAY_RETURN_URL: ${WEBPAY_RETURN_URL:-https://api-tienda.fodtech.cl/api/v1/payments/webpay/return}
+      FRONTEND_URL: ${FRONTEND_URL:-https://tienda.fodtech.cl}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://tienda.fodtech.cl}
     ports:
-      - "8080:8080"
+      - "8088:8080"
 
   frontend:
-    profiles: ["full"]
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080/api/v1}
+        VITE_API_URL: ${VITE_API_URL:-https://api-tienda.fodtech.cl/api/v1}
         VITE_STORE_WHATSAPP: ${VITE_STORE_WHATSAPP:-56987654321}
     container_name: patitas_frontend
     restart: unless-stopped
     depends_on:
       - backend
     ports:
-      - "5173:80"
+      - "8086:80"
 
 volumes:
   postgres_data:
