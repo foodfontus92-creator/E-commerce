@@ -9,8 +9,13 @@ const DEFAULT_EL_LEON_LOGO = '/logo-el-leon.png?v=6';
 
 function resolveDefaultLogoUrl(slug: string, logoUrl?: string | null): string | null {
   const clean = logoUrl?.trim();
-  if (clean) return clean;
-  return slug === 'el-leon' ? DEFAULT_EL_LEON_LOGO : null;
+  if (
+    slug === 'el-leon' &&
+    (!clean || /(^|\/)logo-el-leon\.png(\?.*)?$/i.test(clean))
+  ) {
+    return DEFAULT_EL_LEON_LOGO;
+  }
+  return clean || null;
 }
 
 interface TenantState {
