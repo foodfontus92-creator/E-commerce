@@ -32,7 +32,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               <img
                 src={logoUrl}
                 alt={storeName}
-                className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-cover"
+                className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain p-0.5"
               />
             ) : (
               <div

@@ -96,7 +96,7 @@ export function Navbar() {
             <img
               src={logoUrl}
               alt={storeName}
-              className="h-10 w-10 rounded-2xl border border-sage-200 bg-white object-cover shadow-sm"
+              className="h-10 w-10 rounded-2xl border border-sage-200 bg-white object-contain p-0.5 shadow-sm"
             />
           ) : (
             <div

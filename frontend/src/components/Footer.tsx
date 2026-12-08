@@ -22,7 +22,7 @@ export function Footer() {
               <img
                 src={logoUrl}
                 alt={storeName}
-                className="h-8 w-8 rounded-xl border border-sage-200 bg-white object-cover"
+                className="h-8 w-8 rounded-xl border border-sage-200 bg-white object-contain p-0.5"
               />
             ) : (
               <span

@@ -5,6 +5,13 @@ import { resolveTenantSlug } from '../lib/tenant';
 import type { StorefrontConfig } from '../types/api';
 
 const DEFAULT_PRIMARY_COLOR = '#4A6B5D';
+const DEFAULT_EL_LEON_LOGO = '/logo-el-leon.png';
+
+function resolveDefaultLogoUrl(slug: string, logoUrl?: string | null): string | null {
+  const clean = logoUrl?.trim();
+  if (clean) return clean;
+  return slug === 'el-leon' ? DEFAULT_EL_LEON_LOGO : null;
+}
 
 interface TenantState {
   slug: string;
@@ -39,12 +46,14 @@ function applyThemePrimaryColor(color: string) {
   }
 }
 
-export const useTenantStore = create<TenantState>()((set) => ({
-  slug: resolveTenantSlug(),
-  name: '',
-  whatsappNumber: null,
-  primaryColor: DEFAULT_PRIMARY_COLOR,
-  logoUrl: null,
+export const useTenantStore = create<TenantState>()((set) => {
+  const initialSlug = resolveTenantSlug();
+  return {
+    slug: initialSlug,
+    name: '',
+    whatsappNumber: null,
+    primaryColor: DEFAULT_PRIMARY_COLOR,
+    logoUrl: resolveDefaultLogoUrl(initialSlug, null),
   tagline: null,
   announcementBar: null,
   heroTitle: null,
@@ -77,12 +86,13 @@ export const useTenantStore = create<TenantState>()((set) => ({
       }
       applyThemePrimaryColor(primaryColor);
 
+      const effectiveSlug = data.slug || activeSlug;
       set({
-        slug: data.slug || activeSlug,
+        slug: effectiveSlug,
         name: data.name,
         whatsappNumber: data.whatsappNumber,
         primaryColor,
-        logoUrl: data.logoUrl,
+        logoUrl: resolveDefaultLogoUrl(effectiveSlug, data.logoUrl),
         tagline: data.tagline,
         announcementBar: data.announcementBar,
         heroTitle: data.heroTitle,
@@ -128,4 +138,5 @@ export const useTenantStore = create<TenantState>()((set) => ({
       });
     }
   },
-}));
+};
+});
