@@ -23,7 +23,9 @@ export interface CartItem {
 interface CartState {
   items: CartItem[];
   drawerOpen: boolean;
+  lastAddedMessage: string | null;
   setDrawerOpen: (open: boolean) => void;
+  clearLastAddedMessage: () => void;
   addItem: (product: Product, variant: ProductVariant, isSubscription: boolean, qty?: number) => void;
   updateQuantity: (variantId: string, isSubscription: boolean, quantity: number) => void;
   toggleItemSubscription: (variantId: string, currentSub: boolean) => void;
@@ -36,8 +38,10 @@ export const useCartStore = create<CartState>()(
     (set) => ({
       items: [],
       drawerOpen: false,
+      lastAddedMessage: null,
 
       setDrawerOpen: (open) => set({ drawerOpen: open }),
+      clearLastAddedMessage: () => set({ lastAddedMessage: null }),
 
       addItem: (product, variant, isSubscription, qty = 1) =>
         set((state) => {
@@ -55,7 +59,10 @@ export const useCartStore = create<CartState>()(
               quantity: Math.min(variant.stock, existing.quantity + qty),
               stock: variant.stock,
             };
-            return { items: updated, drawerOpen: true };
+            return {
+              items: updated,
+              lastAddedMessage: `Agregado: ${product.name}`,
+            };
           }
 
           const newItem: CartItem = {
@@ -74,7 +81,10 @@ export const useCartStore = create<CartState>()(
             isSubscription,
           };
 
-          return { items: [...state.items, newItem], drawerOpen: true };
+          return {
+            items: [...state.items, newItem],
+            lastAddedMessage: `Agregado: ${product.name}`,
+          };
         }),
 
       updateQuantity: (variantId, isSubscription, quantity) =>
@@ -111,7 +121,7 @@ export const useCartStore = create<CartState>()(
           ),
         })),
 
-      clearCart: () => set({ items: [], drawerOpen: false }),
+      clearCart: () => set({ items: [], drawerOpen: false, lastAddedMessage: null }),
     }),
     {
       name: `storefront-cart-${resolveTenantSlug()}`,

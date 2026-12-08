@@ -134,11 +134,20 @@ export function buildDriverRouteWhatsappUrl(order: OrderResponse): string {
       ? `POR COBRAR EN ENTREGA: ${formatClp(order.totalClp)}`
       : `Pagado (${formatClp(order.totalClp)})`;
 
+  const mapsParts = [order.shippingAddress?.trim(), order.commune?.trim(), 'Chile'].filter(Boolean);
+  const mapsLine =
+    order.deliveryType !== 'STORE_PICKUP' && mapsParts.length > 1
+      ? `Ubicación Maps: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          mapsParts.join(', ')
+        )}`
+      : null;
+
   const lines = [
     `*HOJA DE RUTA - ${storeName}*`,
     `*Pedido:* ${order.orderNumber}`,
     `*Cliente:* ${order.customerName} (${order.customerWhatsapp})`,
     `*Dirección:* ${deliveryTarget}`,
+    ...(mapsLine ? [mapsLine] : []),
     `*Fecha:* ${order.scheduledDeliveryDate} (${order.deliveryTimeWindow})`,
     '',
     '*Detalle:*',

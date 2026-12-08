@@ -58,6 +58,15 @@ const NEXT_DELIVERY_STATUS: Partial<Record<DeliveryStatus, DeliveryStatus>> = {
   OUT_FOR_DELIVERY: 'DELIVERED',
 };
 
+const ORDER_STATUS_RANK: Record<OrderStatus, number> = {
+  CREATED: 0,
+  CONFIRMED: 1,
+  PREPARING: 2,
+  OUT_FOR_DELIVERY: 3,
+  DELIVERED: 4,
+  CANCELLED: 5,
+};
+
 export function AdminOrdersPanel({
   orders,
   drivers = [],
@@ -213,6 +222,10 @@ export function AdminOrdersPanel({
             order.payment?.status === 'APPROVED');
         const activeDrivers = drivers.filter((d) => d.active);
         const missingDriverForRoute = !draft.driverName.trim() || !draft.driverPhone.trim();
+        const isHomeDelivery = order.deliveryType !== 'STORE_PICKUP';
+        const currentStepIdx = DELIVERY_STATUS_STEPS.findIndex(
+          (step) => step.key === (order.deliveryStatus ?? 'PENDING')
+        );
         const cancellationLocked =
           order.payment?.status === 'APPROVED' ||
           order.orderStatus === 'PREPARING' ||
@@ -337,17 +350,26 @@ export function AdminOrdersPanel({
                     onChange={(e) => void onStatusChange(order.id, e.target.value as OrderStatus)}
                     className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
-                      <option
-                        key={val}
-                        value={val}
-                        disabled={val === 'CANCELLED' && cancellationLocked}
-                      >
-                        {val === 'CANCELLED' && cancellationLocked
-                          ? `${label} (Bloqueado)`
-                          : label}
-                      </option>
-                    ))}
+                    {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => {
+                      const statusKey = val as OrderStatus;
+                      const isBackward =
+                        statusKey !== 'CANCELLED' &&
+                        ORDER_STATUS_RANK[statusKey] < ORDER_STATUS_RANK[order.orderStatus];
+                      const isBlockedDelivery = statusKey === 'DELIVERED' && isHomeDelivery;
+                      const isDisabled =
+                        (statusKey === 'CANCELLED' && cancellationLocked) ||
+                        isBackward ||
+                        isBlockedDelivery;
+                      return (
+                        <option key={val} value={val} disabled={isDisabled}>
+                          {statusKey === 'CANCELLED' && cancellationLocked
+                            ? `${label} (Bloqueado)`
+                            : isBlockedDelivery
+                            ? `${label} (Confirma repartidor)`
+                            : label}
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
               </div>
@@ -364,17 +386,26 @@ export function AdminOrdersPanel({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {DELIVERY_STATUS_STEPS.map((step) => {
+                  {DELIVERY_STATUS_STEPS.map((step, idx) => {
                     const active = draft.deliveryStatus === step.key;
+                    const isPastStep = idx < currentStepIdx;
+                    const isRestrictedDelivered = step.key === 'DELIVERED' && isHomeDelivery;
                     return (
                       <button
                         key={step.key}
                         type="button"
-                        disabled={isOrderLocked}
+                        disabled={isOrderLocked || isPastStep || isRestrictedDelivered}
+                        title={
+                          isRestrictedDelivered
+                            ? 'En pedidos a domicilio solo confirma entrega el repartidor en ruta'
+                            : isPastStep
+                            ? 'No se puede retroceder a un estado anterior'
+                            : undefined
+                        }
                         onClick={() =>
                           updateDraft(order.id, { deliveryStatus: step.key }, draft)
                         }
-                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                           active
                             ? 'bg-sage-500 text-white shadow-xs'
                             : 'border border-sage-200 bg-white text-ink/70 hover:border-sage-400'
@@ -387,27 +418,33 @@ export function AdminOrdersPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isOrderLocked && nextStatus && (
-                    <button
-                      type="button"
-                      disabled={
-                        isSaving ||
-                        ((nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
-                          missingDriverForRoute)
-                      }
-                      title={
-                        (nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
-                        missingDriverForRoute
-                          ? 'Asigna un repartidor (nombre y WhatsApp) antes de avanzar'
-                          : undefined
-                      }
-                      onClick={() => void saveDelivery(order, nextStatus)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <PackageCheck className="h-3.5 w-3.5" />
-                      Avanzar a {DELIVERY_STATUS_LABEL[nextStatus]}
-                    </button>
-                  )}
+                  {!isOrderLocked &&
+                    nextStatus &&
+                    (nextStatus === 'DELIVERED' && isHomeDelivery ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                        Confirma el repartidor en ruta
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={
+                          isSaving ||
+                          ((nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
+                            missingDriverForRoute)
+                        }
+                        title={
+                          (nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
+                          missingDriverForRoute
+                            ? 'Asigna un repartidor (nombre y WhatsApp) antes de avanzar'
+                            : undefined
+                        }
+                        onClick={() => void saveDelivery(order, nextStatus)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <PackageCheck className="h-3.5 w-3.5" />
+                        Avanzar a {DELIVERY_STATUS_LABEL[nextStatus]}
+                      </button>
+                    ))}
 
                   <a
                     href={whatsappRouteUrl}

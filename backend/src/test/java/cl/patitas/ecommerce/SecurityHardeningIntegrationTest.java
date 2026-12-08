@@ -921,6 +921,32 @@ class SecurityHardeningIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.deliveryStatus").value("OUT_FOR_DELIVERY"));
 
+        // Progresión estricta hacia adelante: no se puede retroceder de OUT_FOR_DELIVERY a PREPARING -> 400
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"PREPARING\",\"driverName\":\"Carlos Reparto\",\"driverPhone\":\"+56955556666\"}"))
+            .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"PREPARING\"}"))
+            .andExpect(status().isBadRequest());
+
+        // Entrega exclusiva del repartidor en pedidos DELIVERY: /admin no puede marcar DELIVERED directo -> 400
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"DELIVERED\",\"driverName\":\"Carlos Reparto\",\"driverPhone\":\"+56955556666\"}"))
+            .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"DELIVERED\"}"))
+            .andExpect(status().isBadRequest());
+
         // Repartidor confirma entrega al cliente -> DELIVERED, pero COD mantiene paymentStatus PENDING por rendir en caja
         mockMvc.perform(post("/api/v1/delivery/" + deliveryToken + "/confirm")
                 .contentType(MediaType.APPLICATION_JSON)

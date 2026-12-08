@@ -282,7 +282,11 @@ export function AccountPage() {
                 </Link>
               </div>
             ) : (
-              orders.map((order) => (
+              orders.map((order) => {
+                const isDelivered =
+                  order.orderStatus === 'DELIVERED' || order.deliveryStatus === 'DELIVERED';
+
+                return (
                 <div
                   key={order.id}
                   className="space-y-3 rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
@@ -296,12 +300,20 @@ export function AccountPage() {
                         >
                           {order.orderNumber}
                         </Link>
-                        <span className="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
-                          {ORDER_STATUS_LABEL[order.orderStatus]}
-                        </span>
-                        <span className="rounded-full bg-terracotta-50 px-2.5 py-0.5 text-[11px] font-bold text-terracotta-600">
-                          Despacho: {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
-                        </span>
+                        {isDelivered ? (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                            Pedido Entregado
+                          </span>
+                        ) : (
+                          <>
+                            <span className="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
+                              {ORDER_STATUS_LABEL[order.orderStatus]}
+                            </span>
+                            <span className="rounded-full bg-terracotta-50 px-2.5 py-0.5 text-[11px] font-bold text-terracotta-600">
+                              Despacho: {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
+                            </span>
+                          </>
+                        )}
                       </div>
                       <p className="mt-1 text-xs text-ink/60">
                         Entrega: <strong>{order.scheduledDeliveryDate}</strong> (
@@ -356,11 +368,12 @@ export function AccountPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"
                     >
                       <Truck className="h-3.5 w-3.5" />
-                      Seguimiento en vivo →
+                      {isDelivered ? 'Ver detalle de entrega' : 'Seguimiento en vivo →'}
                     </Link>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </section>
 

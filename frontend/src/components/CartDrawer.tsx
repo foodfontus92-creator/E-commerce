@@ -1,5 +1,18 @@
-import { useNavigate } from 'react-router-dom';
-import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight, ShoppingBag, Lock } from 'lucide-react';
+import { useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  X,
+  Trash2,
+  Plus,
+  Minus,
+  RefreshCw,
+  Truck,
+  ArrowRight,
+  ShoppingBag,
+  Lock,
+  CheckCircle2,
+  ShoppingCart,
+} from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
@@ -8,26 +21,71 @@ import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/for
 
 export function CartDrawer() {
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useAuthStore((s) => s.user);
   const primaryColor = useTenantStore((s) => s.primaryColor) || 'var(--color-primary)';
   const {
     items,
     drawerOpen,
+    lastAddedMessage,
     setDrawerOpen,
+    clearLastAddedMessage,
     updateQuantity,
     toggleItemSubscription,
     removeItem,
     clearCart,
   } = useCartStore();
 
+  useEffect(() => {
+    if (!lastAddedMessage) return;
+    const timer = window.setTimeout(() => {
+      clearLastAddedMessage();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [lastAddedMessage, clearLastAddedMessage]);
+
+  const canShop = canPurchaseWithRole(user?.role);
   const isAdminPreview =
     user?.role === 'ROLE_ADMIN' ||
     user?.role === 'ROLE_SUPER_ADMIN' ||
-    !canPurchaseWithRole(user?.role);
-
-  if (!drawerOpen) return null;
+    !canShop;
 
   const totals = computeCartTotals(items);
+  const isCheckoutRoute = location.pathname.startsWith('/checkout');
+
+  if (!drawerOpen) {
+    if (!canShop || isCheckoutRoute) return null;
+    if (!lastAddedMessage && totals.itemCount === 0) return null;
+
+    return (
+      <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5">
+        {lastAddedMessage && (
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-slate-950/95 px-4 py-2.5 text-xs font-bold text-white shadow-xl backdrop-blur-xs">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>{lastAddedMessage}</span>
+          </div>
+        )}
+
+        {totals.itemCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            style={{ backgroundColor: primaryColor }}
+            className="inline-flex items-center gap-3 rounded-full px-5 py-3 text-xs font-extrabold text-white shadow-xl transition hover:scale-[1.02] hover:opacity-95"
+          >
+            <ShoppingCart className="h-4 w-4" />
+            <span>
+              Carrito ({totals.itemCount} {totals.itemCount === 1 ? 'producto' : 'productos'})
+            </span>
+            <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-extrabold">
+              {formatClp(totals.totalClp)}
+            </span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const progressPct = Math.min(
     100,
     Math.round((totals.subtotalClp / FREE_SHIPPING_THRESHOLD_CLP) * 100)

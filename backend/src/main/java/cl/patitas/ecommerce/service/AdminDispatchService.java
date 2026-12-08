@@ -349,6 +349,19 @@ public class AdminDispatchService {
             );
         }
 
+        if (request.orderStatus() != OrderStatus.CANCELLED
+            && orderStatusRank(request.orderStatus()) < orderStatusRank(order.getOrderStatus())) {
+            throw new BusinessValidationException(
+                "No se puede retroceder el estado del pedido."
+            );
+        }
+
+        if (request.orderStatus() == OrderStatus.DELIVERED && isHomeDelivery(order)) {
+            throw new BusinessValidationException(
+                "Los pedidos con despacho a domicilio solo pueden marcarse como entregados desde el enlace del repartidor en ruta."
+            );
+        }
+
         if (request.orderStatus() == OrderStatus.OUT_FOR_DELIVERY
             && (order.getDriverName() == null || order.getDriverName().isBlank()
                 || order.getDriverPhone() == null || order.getDriverPhone().isBlank())) {
@@ -406,6 +419,18 @@ public class AdminDispatchService {
         if (isOrderLockedForMutation(order)) {
             throw new BusinessValidationException(
                 "Esta orden ya fue entregada o su pago contra entrega fue aprobado; no se puede retroceder ni editar el despacho."
+            );
+        }
+
+        if (deliveryStatusRank(request.deliveryStatus()) < deliveryStatusRank(order.getDeliveryStatus())) {
+            throw new BusinessValidationException(
+                "No se puede retroceder el estado de despacho."
+            );
+        }
+
+        if (request.deliveryStatus() == DeliveryStatus.DELIVERED && isHomeDelivery(order)) {
+            throw new BusinessValidationException(
+                "En pedidos con despacho a domicilio, la entrega solo puede ser confirmada por el repartidor en ruta."
             );
         }
 
@@ -1130,6 +1155,32 @@ public class AdminDispatchService {
         }
 
         return toStoreSettings(tenantRepository.save(t));
+    }
+
+    private int orderStatusRank(OrderStatus status) {
+        if (status == null) return 0;
+        return switch (status) {
+            case CREATED -> 0;
+            case CONFIRMED -> 1;
+            case PREPARING -> 2;
+            case OUT_FOR_DELIVERY -> 3;
+            case DELIVERED -> 4;
+            case CANCELLED -> 5;
+        };
+    }
+
+    private int deliveryStatusRank(DeliveryStatus status) {
+        if (status == null) return 0;
+        return switch (status) {
+            case PENDING -> 0;
+            case PREPARING -> 1;
+            case OUT_FOR_DELIVERY -> 2;
+            case DELIVERED -> 3;
+        };
+    }
+
+    private boolean isHomeDelivery(Order order) {
+        return order.getDeliveryType() != DeliveryType.STORE_PICKUP;
     }
 
     private boolean isOrderLockedForMutation(Order order) {

@@ -67,14 +67,24 @@ export function OrderTrackingPage() {
   const activeIdx = DELIVERY_STATUS_STEPS.findIndex(
     (step) => step.key === tracking.deliveryStatus
   );
+  const isDelivered =
+    tracking.orderStatus === 'DELIVERED' || tracking.deliveryStatus === 'DELIVERED';
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
       <div className="rounded-3xl border border-sage-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-sage-600">
-              Seguimiento Público de Despacho
+            <span
+              className={`text-xs font-bold uppercase tracking-wider ${
+                isDelivered
+                  ? 'inline-block rounded-full bg-emerald-50 px-3 py-1 text-emerald-700'
+                  : 'text-sage-600'
+              }`}
+            >
+              {isDelivered
+                ? 'RESUMEN DE ENTREGA COMPLETADA'
+                : 'Seguimiento Público de Despacho'}
             </span>
             <h1 className="mt-1 text-2xl font-extrabold text-ink">
               Pedido {tracking.orderNumber}

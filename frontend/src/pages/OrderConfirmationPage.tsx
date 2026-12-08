@@ -351,7 +351,7 @@ export function OrderConfirmationPage() {
               to={`/seguimiento/${order.orderNumber}`}
               className="text-xs font-bold text-sage-700 underline"
             >
-              Ver enlace público de seguimiento →
+              Ver seguimiento de mi pedido →
             </Link>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
