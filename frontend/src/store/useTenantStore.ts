@@ -5,13 +5,13 @@ import { resolveTenantSlug } from '../lib/tenant';
 import type { StorefrontConfig } from '../types/api';
 
 const DEFAULT_PRIMARY_COLOR = '#4A6B5D';
-const DEFAULT_EL_LEON_LOGO = '/logo-el-leon.png?v=6';
+const DEFAULT_EL_LEON_LOGO = '/isotipo-el-leon.png?v=5';
 
 function resolveDefaultLogoUrl(slug: string, logoUrl?: string | null): string | null {
   const clean = logoUrl?.trim();
   if (
     slug === 'el-leon' &&
-    (!clean || /(^|\/)logo-el-leon\.png(\?.*)?$/i.test(clean))
+    (!clean || /(^|\/)(logo-el-leon|isotipo-el-leon)\.png(\?.*)?$/i.test(clean))
   ) {
     return DEFAULT_EL_LEON_LOGO;
   }
