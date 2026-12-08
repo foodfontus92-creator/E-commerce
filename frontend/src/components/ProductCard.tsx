@@ -292,9 +292,13 @@ export function ProductCard({ product }: ProductCardProps) {
               </span>
             </button>
           ) : (
-            <div className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-center text-[11px] font-bold text-ink/60">
-              Vista administración
-            </div>
+            <button
+              type="button"
+              disabled
+              className="w-full cursor-not-allowed rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-center text-[11px] font-bold text-ink/60"
+            >
+              Vista previa de administrador
+            </button>
           )}
         </div>
       </div>

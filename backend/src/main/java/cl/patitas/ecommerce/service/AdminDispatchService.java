@@ -38,6 +38,7 @@ public class AdminDispatchService {
     private final CategoryRepository categoryRepository;
     private final CouponRepository couponRepository;
     private final UserRepository userRepository;
+    private final StoreDriverRepository storeDriverRepository;
     private final OrderRepository orderRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
@@ -59,6 +60,7 @@ public class AdminDispatchService {
         CategoryRepository categoryRepository,
         CouponRepository couponRepository,
         UserRepository userRepository,
+        StoreDriverRepository storeDriverRepository,
         OrderRepository orderRepository,
         SubscriptionRepository subscriptionRepository,
         PaymentTransactionRepository paymentTransactionRepository,
@@ -79,6 +81,7 @@ public class AdminDispatchService {
         this.categoryRepository = categoryRepository;
         this.couponRepository = couponRepository;
         this.userRepository = userRepository;
+        this.storeDriverRepository = storeDriverRepository;
         this.orderRepository = orderRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
@@ -340,6 +343,20 @@ public class AdminDispatchService {
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
 
+        if (isOrderLockedForMutation(order)) {
+            throw new BusinessValidationException(
+                "Esta orden ya fue entregada o su pago contra entrega fue aprobado y no puede modificarse."
+            );
+        }
+
+        if (request.orderStatus() == OrderStatus.OUT_FOR_DELIVERY
+            && (order.getDriverName() == null || order.getDriverName().isBlank()
+                || order.getDriverPhone() == null || order.getDriverPhone().isBlank())) {
+            throw new BusinessValidationException(
+                "Debes asignar un repartidor (nombre y WhatsApp) antes de marcar el pedido En Ruta."
+            );
+        }
+
         if (request.orderStatus() == OrderStatus.CANCELLED && isOrderCancellationLocked(order)) {
             auditLogService.recordCurrentRequest(
                 tenantId,
@@ -384,6 +401,28 @@ public class AdminDispatchService {
 
         if (order.getOrderStatus() == OrderStatus.CANCELLED) {
             throw new BusinessValidationException("No se puede despachar una orden cancelada.");
+        }
+
+        if (isOrderLockedForMutation(order)) {
+            throw new BusinessValidationException(
+                "Esta orden ya fue entregada o su pago contra entrega fue aprobado; no se puede retroceder ni editar el despacho."
+            );
+        }
+
+        String effectiveDriverName = request.driverName() != null
+            ? inputSanitizer.sanitizePlainText(request.driverName())
+            : order.getDriverName();
+        String effectiveDriverPhone = request.driverPhone() != null
+            ? inputSanitizer.sanitizePlainText(request.driverPhone())
+            : order.getDriverPhone();
+
+        if ((request.deliveryStatus() == DeliveryStatus.OUT_FOR_DELIVERY
+                || request.deliveryStatus() == DeliveryStatus.DELIVERED)
+            && (effectiveDriverName == null || effectiveDriverName.isBlank()
+                || effectiveDriverPhone == null || effectiveDriverPhone.isBlank())) {
+            throw new BusinessValidationException(
+                "Debes asignar un repartidor (nombre y WhatsApp) antes de pasar el pedido a En Ruta o Entregado."
+            );
         }
 
         order.setDeliveryStatus(request.deliveryStatus());
@@ -461,6 +500,13 @@ public class AdminDispatchService {
 
         if (order.getDeliveryStatus() == DeliveryStatus.DELIVERED) {
             return toDriverDeliveryInfo(order, storeName);
+        }
+
+        if (order.getDriverName() == null || order.getDriverName().isBlank()
+            || order.getDriverPhone() == null || order.getDriverPhone().isBlank()) {
+            throw new BusinessValidationException(
+                "Este pedido aún no tiene repartidor asignado (nombre y WhatsApp). Asigna un repartidor antes de confirmar la entrega."
+            );
         }
 
         String rawConfirmedBy = request != null ? inputSanitizer.sanitizePlainText(request.confirmedBy()) : null;
@@ -965,6 +1011,73 @@ public class AdminDispatchService {
         return dtoMapper.toStoreUserResponse(saved);
     }
 
+    // --- Repartidores Registrados de la Tienda ---
+
+    @Transactional(readOnly = true)
+    public List<StoreDriverResponse> listStoreDrivers() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return storeDriverRepository.findAllByTenantIdOrderByActiveDescNameAsc(tenantId).stream()
+            .map(this::toStoreDriverResponse)
+            .toList();
+    }
+
+    @Transactional
+    public StoreDriverResponse createStoreDriver(CreateStoreDriverRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        StoreDriver driver = new StoreDriver();
+        driver.setTenantId(tenantId);
+        driver.setName(inputSanitizer.sanitizePlainText(request.name()));
+        driver.setPhone(inputSanitizer.sanitizePlainText(request.phone()));
+        String vehicle = request.vehicleInfo() != null
+            ? inputSanitizer.sanitizePlainText(request.vehicleInfo())
+            : null;
+        driver.setVehicleInfo(vehicle != null && !vehicle.isBlank() ? vehicle : null);
+        driver.setActive(true);
+
+        StoreDriver saved = storeDriverRepository.save(driver);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "DRIVER_CREATED",
+            "DRIVER",
+            saved.getName(),
+            "Repartidor registrado (" + saved.getPhone() + ")"
+        );
+        return toStoreDriverResponse(saved);
+    }
+
+    @Transactional
+    public StoreDriverResponse toggleStoreDriver(UUID driverId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        StoreDriver driver = storeDriverRepository.findByIdAndTenantId(driverId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Repartidor no encontrado en esta tienda."));
+        driver.setActive(!driver.isActive());
+        StoreDriver saved = storeDriverRepository.save(driver);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "DRIVER_STATUS_CHANGED",
+            "DRIVER",
+            saved.getName(),
+            "active=" + saved.isActive()
+        );
+        return toStoreDriverResponse(saved);
+    }
+
+    private StoreDriverResponse toStoreDriverResponse(StoreDriver driver) {
+        return new StoreDriverResponse(
+            driver.getId(),
+            driver.getName(),
+            driver.getPhone(),
+            driver.getVehicleInfo(),
+            driver.isActive(),
+            driver.getCreatedAt()
+        );
+    }
+
     // --- Configuración de Tienda ---
 
     @Transactional(readOnly = true)
@@ -1017,6 +1130,17 @@ public class AdminDispatchService {
         }
 
         return toStoreSettings(tenantRepository.save(t));
+    }
+
+    private boolean isOrderLockedForMutation(Order order) {
+        if (order.getOrderStatus() == OrderStatus.DELIVERED
+            || order.getDeliveryStatus() == DeliveryStatus.DELIVERED) {
+            return true;
+        }
+        return order.getPaymentTransactions().stream()
+            .anyMatch(tx -> (tx.getPaymentMethod() == PaymentMethod.CASH_ON_DELIVERY
+                || tx.getPaymentMethod() == PaymentMethod.POS_ON_DELIVERY)
+                && tx.getStatus() == PaymentStatus.APPROVED);
     }
 
     private boolean isOrderCancellationLocked(Order order) {

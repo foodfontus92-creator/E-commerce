@@ -116,7 +116,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/delivery/*/confirm").permitAll()
                 .requestMatchers("/api/v1/payments/**").permitAll()
                 .requestMatchers("/api/v1/superadmin/**").hasRole("SUPER_ADMIN")
-                .requestMatchers(HttpMethod.GET, "/api/v1/admin/orders", "/api/v1/admin/dispatch-routes").hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.GET, "/api/v1/admin/orders", "/api/v1/admin/dispatch-routes", "/api/v1/admin/drivers").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/orders/*/delivery").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/subscriptions/**", "/api/v1/auth/me", "/api/v1/auth/profile", "/api/v1/auth/password").authenticated()

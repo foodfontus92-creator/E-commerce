@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Eye, LogOut, ShieldCheck } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { LogOut, ShieldCheck } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
 import { getStoreInitials } from '../lib/tenant';
@@ -73,14 +73,6 @@ export function AdminLayout({ children }: AdminLayoutProps) {
                 {user.email}
               </span>
             )}
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
-            >
-              <Eye className="h-3.5 w-3.5 text-slate-500" />
-              <span className="hidden sm:inline">Ver Tienda (Vista Previa)</span>
-              <span className="sm:hidden">Vista Previa</span>
-            </Link>
             <button
               type="button"
               onClick={() => void handleLogout()}

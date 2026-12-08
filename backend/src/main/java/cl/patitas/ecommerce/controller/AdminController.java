@@ -224,6 +224,26 @@ public class AdminController {
         return ResponseEntity.ok(adminDispatchService.updateStoreUserStatus(id, request.enabled(), currentUser));
     }
 
+    // --- Repartidores Registrados ---
+
+    @GetMapping("/drivers")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
+    public ResponseEntity<List<StoreDriverResponse>> listStoreDrivers() {
+        return ResponseEntity.ok(adminDispatchService.listStoreDrivers());
+    }
+
+    @PostMapping("/drivers")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreDriverResponse> createStoreDriver(@Valid @RequestBody CreateStoreDriverRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminDispatchService.createStoreDriver(request));
+    }
+
+    @PatchMapping("/drivers/{id}/toggle")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreDriverResponse> toggleStoreDriver(@PathVariable UUID id) {
+        return ResponseEntity.ok(adminDispatchService.toggleStoreDriver(id));
+    }
+
     // --- Configuración de Tienda ---
 
     @GetMapping("/store-settings")

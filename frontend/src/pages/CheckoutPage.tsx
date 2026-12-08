@@ -156,16 +156,25 @@ export function CheckoutPage() {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
         <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
-          <h1 className="text-xl font-extrabold text-ink">Modo Administración</h1>
+          <h1 className="text-xl font-extrabold text-ink">Vista previa de administrador</h1>
           <p className="mt-2 text-sm text-ink/70">
-            Las cuentas administrativas ({user.role}) no pueden realizar compras en la vitrina.
+            Las cuentas administrativas ({user.role}) operan en modo vista previa y no pueden confirmar pedidos en la vitrina.
           </p>
-          <Link
-            to={user.role === 'ROLE_SUPER_ADMIN' ? '/superadmin' : '/admin'}
-            className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
-          >
-            Ir al Panel de Control
-          </Link>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              disabled
+              className="cursor-not-allowed rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-bold text-amber-800"
+            >
+              Vista previa de administrador
+            </button>
+            <Link
+              to={user.role === 'ROLE_SUPER_ADMIN' ? '/superadmin' : '/admin'}
+              className="inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
+            >
+              Ir al Panel de Control
+            </Link>
+          </div>
         </div>
       </div>
     );

@@ -81,6 +81,8 @@ class SecurityHardeningIntegrationTest {
     private CouponRepository couponRepository;
     @Autowired
     private AuditLogRepository auditLogRepository;
+    @Autowired
+    private StoreDriverRepository storeDriverRepository;
 
     private Long patitasTenantId;
     private User customerA;
@@ -95,6 +97,7 @@ class SecurityHardeningIntegrationTest {
         rateLimitingFilter.clearBuckets();
         tokenBlacklistService.clear();
         auditLogRepository.deleteAll();
+        storeDriverRepository.deleteAll();
         couponRepository.deleteAll();
         subscriptionRepository.deleteAll();
         orderRepository.deleteAll();
@@ -897,6 +900,27 @@ class SecurityHardeningIntegrationTest {
                 .header("X-Tenant-Slug", "tienda-b"))
             .andExpect(status().isNotFound());
 
+        // Repartidor NO puede confirmar entrega si el pedido aún no tiene repartidor asignado -> 400 Bad Request
+        mockMvc.perform(post("/api/v1/delivery/" + deliveryToken + "/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"confirmedBy\":\"Carlos Reparto\"}"))
+            .andExpect(status().isBadRequest());
+
+        // No se puede pasar a En Ruta sin asignar repartidor (nombre y WhatsApp) -> 400 Bad Request
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"OUT_FOR_DELIVERY\"}"))
+            .andExpect(status().isBadRequest());
+
+        // Asignar repartidor válido y pasar a En Ruta -> 200 OK
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"OUT_FOR_DELIVERY\",\"driverName\":\"Carlos Reparto\",\"driverPhone\":\"+56955556666\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryStatus").value("OUT_FOR_DELIVERY"));
+
         // Repartidor confirma entrega al cliente -> DELIVERED, pero COD mantiene paymentStatus PENDING por rendir en caja
         mockMvc.perform(post("/api/v1/delivery/" + deliveryToken + "/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -910,6 +934,19 @@ class SecurityHardeningIntegrationTest {
 
         assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("DELIVERY_CONFIRMED_PENDING_CASH_SETTLEMENT"))
             .isNotEmpty();
+
+        // Inmutabilidad post-entrega: no se puede retroceder a PREPARING ni modificar despacho ni cancelar -> 400 Bad Request
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"PREPARING\",\"driverName\":\"Otro\",\"driverPhone\":\"+56911112222\"}"))
+            .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"PREPARING\"}"))
+            .andExpect(status().isBadRequest());
 
         // ROLE_OPERATOR no puede confirmar dinero recibido en caja -> 403 Forbidden
         saveUser("Operador COD", "opcod@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
@@ -939,6 +976,80 @@ class SecurityHardeningIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"orderStatus\":\"CANCELLED\"}"))
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void managesStoreDriversWithTenantIsolation() throws Exception {
+        Tenant tiendaB = tenantRepository.findBySlugIgnoreCase("tienda-b-drv").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("tienda-b-drv");
+            t.setName("Tienda B Drivers");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+        User adminB = new User();
+        adminB.setTenantId(tiendaB.getId());
+        adminB.setFullName("Admin B");
+        adminB.setEmail("adminbdrv@test.cl");
+        adminB.setPasswordHash(passwordEncoder.encode("AdminStrong2026!"));
+        adminB.setPhoneWhatsapp("+56944445555");
+        adminB.setRole(Role.ROLE_ADMIN);
+        userRepository.save(adminB);
+
+        saveUser("Operador Drivers", "opdrv@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
+
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+        Cookie[] operatorCookies = loginCookies("opdrv@test.cl", "OperatorStrong2026!");
+
+        // Admin crea repartidor
+        MvcResult created = mockMvc.perform(post("/api/v1/admin/drivers")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Matías Furgón\",\"phone\":\"+56966667777\",\"vehicleInfo\":\"Furgón Blanco ABCD12\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.name").value("Matías Furgón"))
+            .andExpect(jsonPath("$.active").value(true))
+            .andReturn();
+        String driverId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Operador puede listar repartidores (200), pero no crear ni desactivar (403)
+        mockMvc.perform(get("/api/v1/admin/drivers").cookie(operatorCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].name").value("Matías Furgón"));
+
+        mockMvc.perform(post("/api/v1/admin/drivers")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Otro\",\"phone\":\"+56911112222\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/v1/admin/drivers/" + driverId + "/toggle").cookie(operatorCookies))
+            .andExpect(status().isForbidden());
+
+        // Admin puede hacer toggle de estado
+        mockMvc.perform(patch("/api/v1/admin/drivers/" + driverId + "/toggle").cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(false));
+
+        // Aislamiento multi-tenant: Admin B no ve ni puede modificar el repartidor de Patitas
+        MvcResult loginB = mockMvc.perform(post("/api/v1/auth/login")
+                .header("X-Tenant-Slug", "tienda-b-drv")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"adminbdrv@test.cl\",\"password\":\"AdminStrong2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie[] adminBCookies = loginB.getResponse().getCookies();
+
+        mockMvc.perform(get("/api/v1/admin/drivers")
+                .header("X-Tenant-Slug", "tienda-b-drv")
+                .cookie(adminBCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(0));
+
+        mockMvc.perform(patch("/api/v1/admin/drivers/" + driverId + "/toggle")
+                .header("X-Tenant-Slug", "tienda-b-drv")
+                .cookie(adminBCookies))
+            .andExpect(status().isNotFound());
     }
 
     @Test

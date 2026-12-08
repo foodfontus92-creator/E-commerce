@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardList,
   DollarSign,
+  Eye,
   Flame,
   FolderTree,
   Lock,
@@ -52,6 +53,7 @@ import type {
   Product,
   ProductDeleteResponse,
   ProductVariant,
+  StoreDriver,
   StoreSettings,
   StoreUserSummary,
   UpdateStoreSettingsPayload,
@@ -91,6 +93,7 @@ export function AdminPage() {
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
   const [storeUsers, setStoreUsers] = useState<StoreUserSummary[]>([]);
+  const [drivers, setDrivers] = useState<StoreDriver[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState<boolean>(true);
@@ -151,27 +154,39 @@ export function AdminPage() {
     setLoadingData(true);
     try {
       if (isOperator) {
-        const [routesRes, ordersRes] = await Promise.all([
+        const [routesRes, ordersRes, driversRes] = await Promise.all([
           api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
           api.get<OrderResponse[]>('/admin/orders'),
+          api.get<StoreDriver[]>('/admin/drivers'),
         ]);
         setRoutes(routesRes.data);
         setOrders(ordersRes.data);
+        setDrivers(driversRes.data);
         setError(null);
         return;
       }
 
-      const [routesRes, ordersRes, summaryRes, prodRes, catRes, couponRes, usersRes, settingsRes] =
-        await Promise.all([
-          api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
-          api.get<OrderResponse[]>('/admin/orders'),
-          api.get<OrderSummaryResponse>('/admin/orders/summary'),
-          api.get<Product[]>('/admin/products'),
-          api.get<CategoryItem[]>('/admin/categories'),
-          api.get<CouponItem[]>('/admin/coupons'),
-          api.get<StoreUserSummary[]>('/admin/users'),
-          api.get<StoreSettings>('/admin/store-settings'),
-        ]);
+      const [
+        routesRes,
+        ordersRes,
+        summaryRes,
+        prodRes,
+        catRes,
+        couponRes,
+        usersRes,
+        driversRes,
+        settingsRes,
+      ] = await Promise.all([
+        api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
+        api.get<OrderResponse[]>('/admin/orders'),
+        api.get<OrderSummaryResponse>('/admin/orders/summary'),
+        api.get<Product[]>('/admin/products'),
+        api.get<CategoryItem[]>('/admin/categories'),
+        api.get<CouponItem[]>('/admin/coupons'),
+        api.get<StoreUserSummary[]>('/admin/users'),
+        api.get<StoreDriver[]>('/admin/drivers'),
+        api.get<StoreSettings>('/admin/store-settings'),
+      ]);
       setRoutes(routesRes.data);
       setOrders(ordersRes.data);
       setOrderSummary(summaryRes.data);
@@ -179,6 +194,7 @@ export function AdminPage() {
       setCategories(catRes.data);
       setCoupons(couponRes.data);
       setStoreUsers(usersRes.data);
+      setDrivers(driversRes.data);
 
       const drafts: Record<string, VariantDraft> = {};
       for (const p of prodRes.data) {
@@ -552,7 +568,7 @@ export function AdminPage() {
         { id: 'categories', label: 'Categorías', icon: FolderTree },
         { id: 'offers', label: 'Ofertas', icon: Flame },
         { id: 'coupons', label: 'Cupones', icon: Tag },
-        { id: 'users', label: 'Usuarios', icon: Users },
+        { id: 'users', label: 'Usuarios / Equipo', icon: Users },
         { id: 'settings', label: 'Tienda', icon: Settings },
       ];
 
@@ -741,6 +757,7 @@ export function AdminPage() {
             <div className="mt-6">
               <AdminOrdersPanel
                 orders={orders}
+                drivers={drivers}
                 isOperator={isOperator}
                 onApproveTransfer={handleApproveTransfer}
                 onRejectTransfer={handleRejectTransfer}
@@ -1332,6 +1349,7 @@ export function AdminPage() {
           {!isOperator && tab === 'users' && (
             <AdminUsersTab
               users={storeUsers}
+              drivers={drivers}
               currentUserId={user.id}
               onReload={loadAll}
               onError={setError}
@@ -1345,13 +1363,22 @@ export function AdminPage() {
               onSubmit={handleSaveSettings}
               className="mt-6 max-w-3xl space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs"
             >
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  Datos Públicos y Contacto de tu Tienda
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Los cambios se reflejan inmediatamente en tu vitrina pública y enlaces de WhatsApp.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Datos Públicos y Contacto de tu Tienda
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Los cambios se reflejan inmediatamente en tu vitrina pública y enlaces de WhatsApp.
+                  </p>
+                </div>
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+                >
+                  <Eye className="h-3.5 w-3.5 text-slate-500" />
+                  Abrir vista previa de vitrina
+                </Link>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

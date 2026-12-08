@@ -267,4 +267,30 @@ public final class AdminDtos {
         boolean archived,
         String message
     ) {}
+
+    public record StoreDriverResponse(
+        UUID id,
+        String name,
+        String phone,
+        String vehicleInfo,
+        boolean active,
+        OffsetDateTime createdAt
+    ) {}
+
+    public record CreateStoreDriverRequest(
+        @NotBlank(message = "El nombre del repartidor es obligatorio.")
+        @Size(max = 100, message = "El nombre del repartidor no debe superar 100 caracteres.")
+        String name,
+
+        @NotBlank(message = "El WhatsApp del repartidor es obligatorio.")
+        @Size(max = 30, message = "El teléfono del repartidor no debe superar 30 caracteres.")
+        @Pattern(
+            regexp = "^\\+569\\d{8}$",
+            message = "El WhatsApp del repartidor debe tener formato +569XXXXXXXX."
+        )
+        String phone,
+
+        @Size(max = 150, message = "La información del vehículo no debe superar 150 caracteres.")
+        String vehicleInfo
+    ) {}
 }

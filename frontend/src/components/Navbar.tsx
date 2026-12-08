@@ -1,6 +1,5 @@
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Building2,
   Flame,
   Search,
   ShieldCheck,
@@ -58,7 +57,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-sage-200/70 bg-oat/95 backdrop-blur-md">
-      {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
+      {isAdminRole && user && (
         <div className="bg-slate-950 px-4 py-2 text-center text-xs font-semibold text-white shadow-sm">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-amber-300">
@@ -66,10 +65,12 @@ export function Navbar() {
               Modo Vista Previa Tienda (sesión activa: {user.email})
             </span>
             <Link
-              to="/admin"
+              to={user.role === 'ROLE_SUPER_ADMIN' ? '/superadmin' : '/admin'}
               className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1 text-xs font-extrabold text-slate-950 shadow-xs transition hover:bg-emerald-400"
             >
-              {user.role === 'ROLE_OPERATOR'
+              {user.role === 'ROLE_SUPER_ADMIN'
+                ? 'Volver al Panel SuperAdmin'
+                : user.role === 'ROLE_OPERATOR'
                 ? 'Volver al Panel Reparto'
                 : 'Volver al Panel Admin'}
             </Link>
@@ -167,36 +168,6 @@ export function Navbar() {
               Mis Pedidos
             </NavLink>
           )}
-          {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
-            <NavLink
-              to="/admin"
-              className={({ isActive }) =>
-                `inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs ${
-                  isActive
-                    ? 'bg-terracotta-500 text-white'
-                    : 'bg-terracotta-50 text-terracotta-600 hover:bg-terracotta-100'
-                }`
-              }
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {user.role === 'ROLE_OPERATOR' ? 'Reparto' : 'Admin'}
-            </NavLink>
-          )}
-          {user?.role === 'ROLE_SUPER_ADMIN' && (
-            <NavLink
-              to="/superadmin"
-              className={({ isActive }) =>
-                `inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs ${
-                  isActive
-                    ? 'bg-ink text-white'
-                    : 'bg-sand text-ink hover:bg-sage-100'
-                }`
-              }
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              SuperAdmin
-            </NavLink>
-          )}
         </nav>
 
         <div className="flex items-center gap-2">
@@ -244,26 +215,6 @@ export function Navbar() {
             >
               <User className="h-4 w-4 text-sage-600" />
               <span>Ingresar</span>
-            </Link>
-          )}
-
-          {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
-            <Link
-              to="/admin"
-              className="inline-flex items-center rounded-full bg-terracotta-500 p-2 text-white md:hidden"
-              title="Panel de Tienda"
-            >
-              <ShieldCheck className="h-4 w-4" />
-            </Link>
-          )}
-
-          {user?.role === 'ROLE_SUPER_ADMIN' && (
-            <Link
-              to="/superadmin"
-              className="inline-flex items-center rounded-full bg-ink p-2 text-white md:hidden"
-              title="SuperAdmin SaaS"
-            >
-              <Building2 className="h-4 w-4" />
             </Link>
           )}
 
@@ -325,6 +276,16 @@ export function Navbar() {
           >
             Contacto
           </NavLink>
+          {user && !isAdminRole && (
+            <NavLink
+              to="/account"
+              className={({ isActive }) =>
+                `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+              }
+            >
+              Mis Pedidos
+            </NavLink>
+          )}
         </div>
 
         <div className="relative flex-1 sm:hidden">

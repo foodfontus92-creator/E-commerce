@@ -614,3 +614,12 @@ export interface ProductDeleteResponse {
   archived: boolean;
   message: string;
 }
+
+export interface StoreDriver {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleInfo: string | null;
+  active: boolean;
+  createdAt: string;
+}

@@ -20,7 +20,12 @@ export function CartDrawer() {
     clearCart,
   } = useCartStore();
 
-  if (!drawerOpen || !canPurchaseWithRole(user?.role)) return null;
+  const isAdminPreview =
+    user?.role === 'ROLE_ADMIN' ||
+    user?.role === 'ROLE_SUPER_ADMIN' ||
+    !canPurchaseWithRole(user?.role);
+
+  if (!drawerOpen) return null;
 
   const totals = computeCartTotals(items);
   const progressPct = Math.min(
@@ -29,6 +34,7 @@ export function CartDrawer() {
   );
 
   const handleCheckout = () => {
+    if (isAdminPreview) return;
     setDrawerOpen(false);
     if (!user) {
       navigate('/login?redirect=/checkout');
@@ -241,12 +247,23 @@ export function CartDrawer() {
               </button>
               <button
                 type="button"
+                disabled={isAdminPreview}
                 onClick={handleCheckout}
-                style={{ backgroundColor: primaryColor }}
-                className="flex flex-1 items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:opacity-90"
+                style={!isAdminPreview ? { backgroundColor: primaryColor } : undefined}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-bold shadow-sm transition ${
+                  isAdminPreview
+                    ? 'cursor-not-allowed border border-amber-200 bg-amber-50 text-amber-800'
+                    : 'text-white hover:opacity-90'
+                }`}
               >
-                <span>{user ? 'Finalizar compra / Pagar' : 'Iniciar sesión para pagar'}</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>
+                  {isAdminPreview
+                    ? 'Vista previa de administrador'
+                    : user
+                    ? 'Finalizar compra / Pagar'
+                    : 'Iniciar sesión para pagar'}
+                </span>
+                {!isAdminPreview && <ArrowRight className="h-4 w-4" />}
               </button>
             </div>
           </div>

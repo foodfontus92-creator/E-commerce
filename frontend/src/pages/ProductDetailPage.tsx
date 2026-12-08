@@ -308,9 +308,13 @@ export function ProductDetailPage() {
                 </span>
               </button>
             ) : (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs font-bold text-amber-800">
-                Sesión administrativa activa: las compras están deshabilitadas.
-              </div>
+              <button
+                type="button"
+                disabled
+                className="w-full cursor-not-allowed rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs font-bold text-amber-800"
+              >
+                Vista previa de administrador
+              </button>
             )}
           </div>
         </div>

@@ -5,7 +5,6 @@ import {
   Lock,
   MessageCircle,
   PackageCheck,
-  Printer,
   Save,
   Truck,
   UserCheck,
@@ -29,6 +28,7 @@ import type {
   DeliveryStatus,
   OrderResponse,
   OrderStatus,
+  StoreDriver,
   UpdateOrderDeliveryPayload,
 } from '../types/api';
 
@@ -41,6 +41,7 @@ interface DriverDraft {
 
 interface AdminOrdersPanelProps {
   orders: OrderResponse[];
+  drivers?: StoreDriver[];
   isOperator?: boolean;
   onApproveTransfer: (orderId: string) => Promise<void>;
   onRejectTransfer: (orderId: string) => Promise<void>;
@@ -59,6 +60,7 @@ const NEXT_DELIVERY_STATUS: Partial<Record<DeliveryStatus, DeliveryStatus>> = {
 
 export function AdminOrdersPanel({
   orders,
+  drivers = [],
   isOperator = false,
   onApproveTransfer,
   onRejectTransfer,
@@ -108,8 +110,17 @@ export function AdminOrdersPanel({
 
   const saveDelivery = async (order: OrderResponse, overrideStatus?: DeliveryStatus) => {
     const draft = getDraft(order);
+    const targetStatus = overrideStatus ?? draft.deliveryStatus;
+    if (
+      (targetStatus === 'OUT_FOR_DELIVERY' || targetStatus === 'DELIVERED') &&
+      (!draft.driverName.trim() || !draft.driverPhone.trim())
+    ) {
+      onError('Debes seleccionar o ingresar un repartidor (nombre y WhatsApp) antes de pasar a En Ruta o Entregado.');
+      return;
+    }
+
     const payload: UpdateOrderDeliveryPayload = {
-      deliveryStatus: overrideStatus ?? draft.deliveryStatus,
+      deliveryStatus: targetStatus,
       driverName: draft.driverName.trim(),
       driverPhone: draft.driverPhone.trim(),
       deliveryNotes: draft.deliveryNotes.trim(),
@@ -194,6 +205,14 @@ export function AdminOrdersPanel({
           (order.payment?.paymentMethod === 'CASH_ON_DELIVERY' ||
             order.payment?.paymentMethod === 'POS_ON_DELIVERY') &&
           order.payment?.status === 'PENDING';
+        const isOrderLocked =
+          order.orderStatus === 'DELIVERED' ||
+          order.deliveryStatus === 'DELIVERED' ||
+          ((order.payment?.paymentMethod === 'CASH_ON_DELIVERY' ||
+            order.payment?.paymentMethod === 'POS_ON_DELIVERY') &&
+            order.payment?.status === 'APPROVED');
+        const activeDrivers = drivers.filter((d) => d.active);
+        const missingDriverForRoute = !draft.driverName.trim() || !draft.driverPhone.trim();
         const cancellationLocked =
           order.payment?.status === 'APPROVED' ||
           order.orderStatus === 'PREPARING' ||
@@ -267,7 +286,6 @@ export function AdminOrdersPanel({
                   to={`/boleta/${order.orderNumber}`}
                   className="inline-flex items-center gap-1 rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold text-ink hover:border-sage-400"
                 >
-                  <Printer className="h-3.5 w-3.5 text-sage-600" />
                   Boleta
                 </Link>
 
@@ -314,8 +332,10 @@ export function AdminOrdersPanel({
                 {!isOperator && (
                   <select
                     value={order.orderStatus}
+                    disabled={isOrderLocked}
+                    title={isOrderLocked ? 'Orden entregada/liquidada bloqueada para cambios' : undefined}
                     onChange={(e) => void onStatusChange(order.id, e.target.value as OrderStatus)}
-                    className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold"
+                    className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
                       <option
@@ -335,6 +355,13 @@ export function AdminOrdersPanel({
 
             {/* Flujo 4 etapas + Repartidor + WhatsApp Ruta */}
             <div className="rounded-2xl border border-sage-100 bg-oat/70 p-4">
+              {isOrderLocked && (
+                <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-extrabold text-emerald-800">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>Despacho finalizado (bloqueado): la orden entregada no permite retroceder estados ni editar ruta.</span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {DELIVERY_STATUS_STEPS.map((step) => {
@@ -343,10 +370,11 @@ export function AdminOrdersPanel({
                       <button
                         key={step.key}
                         type="button"
+                        disabled={isOrderLocked}
                         onClick={() =>
                           updateDraft(order.id, { deliveryStatus: step.key }, draft)
                         }
-                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                           active
                             ? 'bg-sage-500 text-white shadow-xs'
                             : 'border border-sage-200 bg-white text-ink/70 hover:border-sage-400'
@@ -359,12 +387,22 @@ export function AdminOrdersPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {nextStatus && (
+                  {!isOrderLocked && nextStatus && (
                     <button
                       type="button"
-                      disabled={isSaving}
+                      disabled={
+                        isSaving ||
+                        ((nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
+                          missingDriverForRoute)
+                      }
+                      title={
+                        (nextStatus === 'OUT_FOR_DELIVERY' || nextStatus === 'DELIVERED') &&
+                        missingDriverForRoute
+                          ? 'Asigna un repartidor (nombre y WhatsApp) antes de avanzar'
+                          : undefined
+                      }
                       onClick={() => void saveDelivery(order, nextStatus)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <PackageCheck className="h-3.5 w-3.5" />
                       Avanzar a {DELIVERY_STATUS_LABEL[nextStatus]}
@@ -384,24 +422,60 @@ export function AdminOrdersPanel({
               </div>
 
               <div className="mt-3 grid gap-2.5 sm:grid-cols-12">
-                <div className="sm:col-span-3">
+                {activeDrivers.length > 0 && (
+                  <div className="sm:col-span-3">
+                    <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink/65">
+                      <UserCheck className="h-3 w-3" />
+                      Repartidor registrado
+                    </label>
+                    <select
+                      disabled={isOrderLocked}
+                      value={
+                        activeDrivers.find(
+                          (d) => d.name === draft.driverName && d.phone === draft.driverPhone
+                        )?.id ?? ''
+                      }
+                      onChange={(e) => {
+                        const selected = activeDrivers.find((d) => d.id === e.target.value);
+                        if (selected) {
+                          updateDraft(
+                            order.id,
+                            { driverName: selected.name, driverPhone: selected.phone },
+                            draft
+                          );
+                        }
+                      }}
+                      className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs font-semibold focus:border-sage-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
+                    >
+                      <option value="">Seleccionar repartidor...</option>
+                      {activeDrivers.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.phone})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className={activeDrivers.length > 0 ? 'sm:col-span-2' : 'sm:col-span-3'}>
                   <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink/65">
                     <UserCheck className="h-3 w-3" />
-                    Repartidor asignado
+                    Nombre repartidor
                   </label>
                   <input
                     type="text"
                     maxLength={100}
+                    disabled={isOrderLocked}
                     value={draft.driverName}
                     onChange={(e) =>
                       updateDraft(order.id, { driverName: e.target.value }, draft)
                     }
                     placeholder="Nombre del repartidor"
-                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
                   />
                 </div>
 
-                <div className="sm:col-span-3">
+                <div className={activeDrivers.length > 0 ? 'sm:col-span-2' : 'sm:col-span-3'}>
                   <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink/65">
                     <Truck className="h-3 w-3" />
                     WhatsApp Repartidor
@@ -409,40 +483,42 @@ export function AdminOrdersPanel({
                   <input
                     type="tel"
                     maxLength={30}
+                    disabled={isOrderLocked}
                     value={draft.driverPhone}
                     onChange={(e) =>
                       updateDraft(order.id, { driverPhone: e.target.value }, draft)
                     }
                     placeholder="+569..."
-                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
                   />
                 </div>
 
-                <div className="sm:col-span-4">
+                <div className={activeDrivers.length > 0 ? 'sm:col-span-3' : 'sm:col-span-4'}>
                   <label className="mb-1 block text-[11px] font-bold text-ink/65">
                     Notas de entrega
                   </label>
                   <input
                     type="text"
                     maxLength={1000}
+                    disabled={isOrderLocked}
                     value={draft.deliveryNotes}
                     onChange={(e) =>
                       updateDraft(order.id, { deliveryNotes: e.target.value }, draft)
                     }
                     placeholder="Ej: Conserjería, timbre 4B..."
-                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
                   />
                 </div>
 
                 <div className="flex items-end sm:col-span-2">
                   <button
                     type="button"
-                    disabled={isSaving}
+                    disabled={isSaving || isOrderLocked}
                     onClick={() => void saveDelivery(order)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sage-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-sage-600 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sage-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-sage-600 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    {isSaving ? 'Guardando...' : 'Guardar ruta'}
+                    {isOrderLocked ? 'Bloqueado' : isSaving ? 'Guardando...' : 'Guardar ruta'}
                   </button>
                 </div>
               </div>
@@ -462,6 +538,7 @@ export function AdminOrdersPage() {
   const storeName = useTenantStore((s) => s.name);
 
   const [orders, setOrders] = useState<OrderResponse[]>([]);
+  const [drivers, setDrivers] = useState<StoreDriver[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -469,8 +546,12 @@ export function AdminOrdersPage() {
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await api.get<OrderResponse[]>('/admin/orders');
-      setOrders(data);
+      const [ordersRes, driversRes] = await Promise.all([
+        api.get<OrderResponse[]>('/admin/orders'),
+        api.get<StoreDriver[]>('/admin/drivers'),
+      ]);
+      setOrders(ordersRes.data);
+      setDrivers(driversRes.data);
       setError(null);
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudieron cargar los pedidos.'));
@@ -567,6 +648,7 @@ export function AdminOrdersPage() {
       ) : (
         <AdminOrdersPanel
           orders={orders}
+          drivers={drivers}
           isOperator={user.role === 'ROLE_OPERATOR'}
           onApproveTransfer={async (orderId) => {
             await api.post(`/admin/orders/${orderId}/approve-transfer`);
