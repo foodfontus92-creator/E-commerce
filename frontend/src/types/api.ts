@@ -425,3 +425,40 @@ export interface TenantPayment {
   notes: string | null;
   recordedAt: string;
 }
+
+export interface UpdateProfilePayload {
+  fullName: string;
+  phoneWhatsapp: string;
+  address?: string;
+  commune?: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface StoreSettings {
+  slug: string;
+  name: string;
+  whatsappNumber: string | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+  tagline: string | null;
+  announcementBar: string | null;
+  heroTitle: string | null;
+  heroSubtitle: string | null;
+  heroImageUrl: string | null;
+}
+
+export interface UpdateStoreSettingsPayload {
+  name?: string;
+  whatsappNumber?: string;
+  primaryColor?: string;
+  logoUrl?: string;
+  tagline?: string;
+  announcementBar?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroImageUrl?: string;
+}

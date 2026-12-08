@@ -303,6 +303,29 @@ class SecurityHardeningIntegrationTest {
 
     @Test
     void rejectsTamperedPricingFieldsAndSanitizesXssPayloads() throws Exception {
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] cookiesB = loginCookies("b@test.cl", "ClienteStrong2026!");
+
+        // 0. Comprador anónimo sin sesión es bloqueado con 401 Unauthorized
+        String anonBody = """
+            {
+              "customerName": "Visitante",
+              "customerEmail": "anon@test.cl",
+              "customerWhatsapp": "+56912345678",
+              "deliveryType": "STORE_PICKUP",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(anonBody))
+            .andExpect(status().isUnauthorized());
+
         // 1. Intento de manipular precio enviando unitPriceClp/totalClp en JSON -> rechazado por fail-on-unknown-properties
         String tamperedBody = """
             {
@@ -320,6 +343,7 @@ class SecurityHardeningIntegrationTest {
             """.formatted(variantId);
 
         mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(tamperedBody))
             .andExpect(status().isBadRequest())
@@ -343,6 +367,7 @@ class SecurityHardeningIntegrationTest {
             """.formatted(variantId);
 
         MvcResult res = mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(xssOrderBody))
             .andExpect(status().isCreated())
@@ -354,13 +379,13 @@ class SecurityHardeningIntegrationTest {
         assertThat(created.get("shippingAddress").asText()).doesNotContain("<img").contains("Los Leones 400");
         assertThat(created.get("commune").asText()).isEqualTo("Providencia");
 
-        // 3. Invitado dueño con cookie patitas_guest_order sí puede consultar su orden; sin cookie no puede
-        Cookie guestCookie = res.getResponse().getCookie(AuthCookieService.GUEST_ORDER_COOKIE_NAME);
-        assertThat(guestCookie).isNotNull();
+        // 3. Cliente dueño A sí puede consultar su orden; Cliente B u anónimo reciben 403
         String orderNumber = created.get("orderNumber").asText();
 
-        mockMvc.perform(get("/api/v1/orders/" + orderNumber).cookie(guestCookie))
+        mockMvc.perform(get("/api/v1/orders/" + orderNumber).cookie(cookiesA))
             .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/orders/" + orderNumber).cookie(cookiesB))
+            .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/orders/" + orderNumber))
             .andExpect(status().isForbidden());
     }

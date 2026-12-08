@@ -68,6 +68,9 @@ api.interceptors.response.use(
   }
 );
 
+const TECHNICAL_ERROR_PATTERN =
+  /network error|timeout|econnrefused|status code|localhost|127\.0\.0\.1|:\d{2,5}/i;
+
 export function extractErrorMessage(err: unknown, fallback = 'Ocurrió un error inesperado.'): string {
   if (axios.isAxiosError<ApiErrorBody>(err)) {
     const data = err.response?.data;
@@ -75,11 +78,12 @@ export function extractErrorMessage(err: unknown, fallback = 'Ocurrió un error 
       const firstFieldMsg = Object.values(data.fieldErrors)[0];
       if (firstFieldMsg) return firstFieldMsg;
     }
-    if (data?.message) {
+    if (data?.message && !TECHNICAL_ERROR_PATTERN.test(data.message)) {
       return data.message;
     }
+    return fallback;
   }
-  if (err instanceof Error && err.message) {
+  if (err instanceof Error && err.message && !TECHNICAL_ERROR_PATTERN.test(err.message)) {
     return err.message;
   }
   return fallback;

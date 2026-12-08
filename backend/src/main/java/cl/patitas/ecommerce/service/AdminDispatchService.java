@@ -380,6 +380,73 @@ public class AdminDispatchService {
         return new DispatchRouteResponse(effectiveFrom, effectiveTo, totalScheduled, sheets);
     }
 
+    @Transactional(readOnly = true)
+    public StoreSettingsResponse getStoreSettings() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Tenant t = tenantRepository.findById(tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
+        return toStoreSettings(t);
+    }
+
+    @Transactional
+    public StoreSettingsResponse updateStoreSettings(UpdateStoreSettingsRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Tenant t = tenantRepository.findById(tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
+
+        if (request.name() != null && !request.name().isBlank()) {
+            t.setName(inputSanitizer.sanitizePlainText(request.name()));
+        }
+        if (request.whatsappNumber() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.whatsappNumber());
+            t.setWhatsappNumber(clean.isBlank() ? null : clean);
+        }
+        if (request.primaryColor() != null && !request.primaryColor().isBlank()) {
+            t.setPrimaryColor(request.primaryColor().trim());
+        }
+        if (request.logoUrl() != null) {
+            t.setLogoUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.logoUrl()));
+        }
+        if (request.tagline() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.tagline());
+            t.setTagline(clean.isBlank() ? null : clean);
+        }
+        if (request.announcementBar() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.announcementBar());
+            t.setAnnouncementBar(clean.isBlank() ? null : clean);
+        }
+        if (request.heroTitle() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.heroTitle());
+            t.setHeroTitle(clean.isBlank() ? null : clean);
+        }
+        if (request.heroSubtitle() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.heroSubtitle());
+            t.setHeroSubtitle(clean.isBlank() ? null : clean);
+        }
+        if (request.heroImageUrl() != null) {
+            t.setHeroImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.heroImageUrl()));
+        }
+
+        return toStoreSettings(tenantRepository.save(t));
+    }
+
+    private StoreSettingsResponse toStoreSettings(Tenant t) {
+        return new StoreSettingsResponse(
+            t.getSlug(),
+            t.getName(),
+            t.getWhatsappNumber(),
+            t.getPrimaryColor(),
+            t.getLogoUrl(),
+            t.getTagline(),
+            t.getAnnouncementBar(),
+            t.getHeroTitle(),
+            t.getHeroSubtitle(),
+            t.getHeroImageUrl()
+        );
+    }
+
     private void applyProductFields(Product product, ProductUpsertRequest request) {
         product.setName(inputSanitizer.sanitizePlainText(request.name()));
         product.setSlug(inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT));

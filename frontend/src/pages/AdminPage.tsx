@@ -1,19 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
-  CheckCircle,
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  ClipboardList,
+  DollarSign,
+  Flame,
   Lock,
-  Truck,
-  Package,
-  Printer,
-  Plus,
   MessageCircle,
+  Package,
+  Plus,
+  Printer,
+  Save,
+  Settings,
+  ShoppingBag,
+  Truck,
 } from 'lucide-react';
+import { AdminLayout } from '../components/AdminLayout';
 import { api, extractErrorMessage } from '../lib/api';
 import {
+  DELIVERY_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
   formatClp,
+  formatVariantTierLabel,
   formatWeight,
 } from '../lib/format';
 import { useAuthStore } from '../store/useAuthStore';
@@ -27,94 +38,207 @@ import type {
   OrderStatus,
   PetType,
   Product,
+  ProductVariant,
+  StoreSettings,
+  UpdateStoreSettingsPayload,
 } from '../types/api';
 
-type AdminTab = 'routes' | 'orders' | 'catalog';
+type AdminTab = 'overview' | 'orders' | 'routes' | 'catalog' | 'offers' | 'settings';
+
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+
+interface VariantDraft {
+  priceClp: string;
+  discountPercent: string;
+  stock: string;
+}
 
 export function AdminPage() {
   const user = useAuthStore((s) => s.user);
   const initialized = useAuthStore((s) => s.initialized);
   const allowClientAdmin = useTenantStore((s) => s.allowClientAdmin);
   const storeName = useTenantStore((s) => s.name);
+  const fetchStorefrontConfig = useTenantStore((s) => s.fetchStorefrontConfig);
 
-  const [tab, setTab] = useState<AdminTab>('routes');
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [routes, setRoutes] = useState<DispatchRouteResponse | null>(null);
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [loadingData, setLoadingData] = useState<boolean>(true);
 
   // Nuevo producto rápido
   const [newName, setNewName] = useState('');
   const [newBrand, setNewBrand] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
   const [newPetType, setNewPetType] = useState<PetType>('DOG');
   const [newLifeStage, setNewLifeStage] = useState<LifeStage>('ADULT');
   const [newFoodType, setNewFoodType] = useState<FoodType>('DRY');
   const [newPrice, setNewPrice] = useState('29990');
   const [newWeight, setNewWeight] = useState('3.0');
   const [newStock, setNewStock] = useState('15');
+  const [newDiscount, setNewDiscount] = useState('10');
 
-  const loadAll = async () => {
+  // Agregar variante a producto existente
+  const [variantTargetProductId, setVariantTargetProductId] = useState<string>('');
+  const [addVarWeight, setAddVarWeight] = useState('15');
+  const [addVarPrice, setAddVarPrice] = useState('54990');
+  const [addVarStock, setAddVarStock] = useState('10');
+  const [addVarDiscount, setAddVarDiscount] = useState('12');
+
+  // Edición rápida de variantes (Stock, Precio, Oferta/Descuento)
+  const [variantDrafts, setVariantDrafts] = useState<Record<string, VariantDraft>>({});
+  const [savingVariantId, setSavingVariantId] = useState<string | null>(null);
+
+  // Configuración de datos y contacto de tienda
+  const [settingsForm, setSettingsForm] = useState<UpdateStoreSettingsPayload>({
+    name: '',
+    whatsappNumber: '',
+    primaryColor: '#4A6B5D',
+    logoUrl: '',
+    tagline: '',
+    announcementBar: '',
+    heroTitle: '',
+    heroSubtitle: '',
+    heroImageUrl: '',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    setLoadingData(true);
     try {
-      const [routesRes, ordersRes, prodRes] = await Promise.all([
+      const [routesRes, ordersRes, prodRes, settingsRes] = await Promise.all([
         api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
         api.get<OrderResponse[]>('/admin/orders'),
         api.get<Product[]>('/admin/products'),
+        api.get<StoreSettings>('/admin/store-settings'),
       ]);
       setRoutes(routesRes.data);
       setOrders(ordersRes.data);
       setProducts(prodRes.data);
+
+      const drafts: Record<string, VariantDraft> = {};
+      for (const p of prodRes.data) {
+        for (const v of p.variants) {
+          drafts[v.id] = {
+            priceClp: String(v.priceClp),
+            discountPercent: String(v.subscriptionDiscountPercent),
+            stock: String(v.stock),
+          };
+        }
+      }
+      setVariantDrafts(drafts);
+
+      if (!variantTargetProductId && prodRes.data.length > 0) {
+        setVariantTargetProductId(prodRes.data[0].id);
+      }
+
+      const st = settingsRes.data;
+      setSettingsForm({
+        name: st.name ?? '',
+        whatsappNumber: st.whatsappNumber ?? '',
+        primaryColor: st.primaryColor ?? '#4A6B5D',
+        logoUrl: st.logoUrl ?? '',
+        tagline: st.tagline ?? '',
+        announcementBar: st.announcementBar ?? '',
+        heroTitle: st.heroTitle ?? '',
+        heroSubtitle: st.heroSubtitle ?? '',
+        heroImageUrl: st.heroImageUrl ?? '',
+      });
+
       setError(null);
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudo cargar el panel de administración.'));
+    } finally {
+      setLoadingData(false);
     }
-  };
+  }, [variantTargetProductId]);
+
+  useEffect(() => {
+    document.title = storeName ? `${storeName} · Panel Admin` : 'Panel de Administración';
+  }, [storeName]);
 
   useEffect(() => {
     if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
-      loadAll();
+      void loadAll();
     }
-  }, [initialized, user?.role, allowClientAdmin]);
+  }, [initialized, user?.role, allowClientAdmin, loadAll]);
+
+  const metrics = useMemo(() => {
+    const validOrders = orders.filter((o) => o.orderStatus !== 'CANCELLED');
+    const revenueClp = validOrders.reduce((acc, o) => acc + o.totalClp, 0);
+    const pendingDispatch = orders.filter(
+      (o) => o.orderStatus !== 'CANCELLED' && o.deliveryStatus !== 'DELIVERED'
+    ).length;
+
+    const allVariants = products.flatMap((p) => p.variants);
+    const lowStockCount = allVariants.filter((v) => v.stock <= 5).length;
+    const activeOffersCount = allVariants.filter(
+      (v) => v.subscriptionDiscountPercent > 0 || v.weightKg >= 10
+    ).length;
+
+    return {
+      revenueClp,
+      totalOrders: orders.length,
+      pendingDispatch,
+      totalProducts: products.length,
+      totalVariants: allVariants.length,
+      lowStockCount,
+      activeOffersCount,
+    };
+  }, [orders, products]);
 
   if (!initialized) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-ink/60">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
         Verificando permisos de administrador...
       </div>
     );
   }
 
-  if (!user || user.role !== 'ROLE_ADMIN') {
-    return <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to="/login?redirect=/admin" replace />;
+  }
+
+  if (user.role === 'ROLE_SUPER_ADMIN') {
+    return <Navigate to="/superadmin" replace />;
+  }
+
+  if (user.role !== 'ROLE_ADMIN') {
+    return <Navigate to="/account" replace />;
   }
 
   if (!allowClientAdmin) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
-            <Lock className="h-7 w-7" />
+      <AdminLayout>
+        <div className="mx-auto max-w-2xl py-12 text-center">
+          <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+              <Lock className="h-7 w-7" />
+            </div>
+            <h1 className="mt-4 text-xl font-extrabold text-slate-900">Plan Web Administrada</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              La tienda <strong>{storeName || 'actual'}</strong> opera bajo la modalidad{' '}
+              <strong>Web Administrada por FodTech</strong>. La autogestión del panel{' '}
+              <code>/admin</code> no está habilitada en tu plan actual.
+            </p>
+            <Link
+              to="/"
+              className="mt-6 inline-block rounded-2xl bg-slate-900 px-6 py-3 text-sm font-bold text-white"
+            >
+              Volver a la vitrina
+            </Link>
           </div>
-          <h1 className="mt-4 text-xl font-extrabold text-ink">Plan Web Administrada</h1>
-          <p className="mt-2 text-sm text-ink/70">
-            La tienda <strong>{storeName || 'actual'}</strong> opera bajo la modalidad{' '}
-            <strong>Web Administrada por FodTech</strong>. La autogestión del panel{' '}
-            <code>/admin</code> no está habilitada en tu plan actual.
-          </p>
-          <Link
-            to="/"
-            className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
-          >
-            Volver a la vitrina
-          </Link>
         </div>
-      </div>
+      </AdminLayout>
     );
   }
 
   const notify = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+    window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 3500);
   };
 
   const handleApproveTransfer = async (orderId: string) => {
@@ -149,25 +273,29 @@ export function AdminPage() {
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     const slug =
       newName
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '') +
       '-' +
       Math.floor(Math.random() * 900 + 100);
-    const sku = `PAT-${Math.floor(Math.random() * 90000 + 10000)}`;
+    const sku = `SKU-${Math.floor(Math.random() * 90000 + 10000)}`;
 
     try {
       await api.post('/admin/products', {
-        name: newName,
+        name: newName.trim(),
         slug,
-        description: `Alimento ${newBrand} para ${newPetType === 'DOG' ? 'perro' : 'gato'}.`,
+        description: newDescription.trim() || `${newName.trim()} - ${newBrand.trim()}`,
         petType: newPetType,
         lifeStage: newLifeStage,
         foodType: newFoodType,
-        brand: newBrand,
+        brand: newBrand.trim(),
         imageUrl:
+          newImageUrl.trim() ||
           'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=800&q=80',
         active: true,
         variants: [
@@ -175,47 +303,129 @@ export function AdminPage() {
             weightKg: Number(newWeight),
             sku,
             priceClp: Number(newPrice),
-            subscriptionDiscountPercent: 10,
+            subscriptionDiscountPercent: Number(newDiscount),
             stock: Number(newStock),
           },
         ],
       });
       setNewName('');
       setNewBrand('');
+      setNewDescription('');
+      setNewImageUrl('');
       notify('Producto creado en el catálogo.');
       await loadAll();
     } catch (err) {
-      setError(extractErrorMessage(err));
+      setError(extractErrorMessage(err, 'No se pudo crear el producto.'));
     }
   };
 
+  const handleAddVariant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!variantTargetProductId) return;
+    setError(null);
+    const sku = `VAR-${Math.floor(Math.random() * 90000 + 10000)}`;
+    try {
+      await api.post(`/admin/products/${variantTargetProductId}/variants`, {
+        weightKg: Number(addVarWeight),
+        sku,
+        priceClp: Number(addVarPrice),
+        subscriptionDiscountPercent: Number(addVarDiscount),
+        stock: Number(addVarStock),
+      });
+      notify('Nueva presentación agregada al producto.');
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo agregar la variante.'));
+    }
+  };
+
+  const handleUpdateVariant = async (variant: ProductVariant) => {
+    const draft = variantDrafts[variant.id];
+    if (!draft) return;
+    setSavingVariantId(variant.id);
+    setError(null);
+    try {
+      await api.put(`/admin/variants/${variant.id}`, {
+        weightKg: variant.weightKg,
+        sku: variant.sku,
+        priceClp: Number(draft.priceClp),
+        subscriptionDiscountPercent: Number(draft.discountPercent),
+        stock: Number(draft.stock),
+      });
+      notify(`Variante ${variant.sku} actualizada.`);
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo actualizar la variante.'));
+    } finally {
+      setSavingVariantId(null);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const payload: UpdateStoreSettingsPayload = {
+      name: settingsForm.name?.trim(),
+      whatsappNumber: settingsForm.whatsappNumber?.trim(),
+      logoUrl: settingsForm.logoUrl?.trim(),
+      tagline: settingsForm.tagline?.trim(),
+      announcementBar: settingsForm.announcementBar?.trim(),
+      heroTitle: settingsForm.heroTitle?.trim(),
+      heroSubtitle: settingsForm.heroSubtitle?.trim(),
+      heroImageUrl: settingsForm.heroImageUrl?.trim(),
+    };
+    if (settingsForm.primaryColor && HEX_COLOR_REGEX.test(settingsForm.primaryColor.trim())) {
+      payload.primaryColor = settingsForm.primaryColor.trim();
+    }
+
+    setSavingSettings(true);
+    try {
+      await api.patch<StoreSettings>('/admin/store-settings', payload);
+      await fetchStorefrontConfig();
+      notify('Datos y branding de la tienda actualizados.');
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudieron guardar los datos de la tienda.'));
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const tabs: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> = [
+    { id: 'overview', label: 'Resumen', icon: BarChart3 },
+    { id: 'orders', label: 'Pedidos y Reparto', icon: ClipboardList },
+    { id: 'routes', label: 'Hoja de Ruta', icon: Truck },
+    { id: 'catalog', label: 'Catálogo y Variantes', icon: Package },
+    { id: 'offers', label: 'Ofertas y Descuentos', icon: Flame },
+    { id: 'settings', label: 'Datos de la Tienda', icon: Settings },
+  ];
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <AdminLayout>
+      {/* Navegación interna de tabs */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">
-            Panel de Administración y Despacho
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Gestión Integral de la Tienda
           </h1>
-          <p className="text-xs text-ink/65">
-            Gestión de catálogo, aprobación de transferencias y hoja de ruta Lun/Mié/Vie.
+          <p className="text-xs text-slate-500">
+            Controla ingresos, catálogo por volumen, ofertas, despachos a repartidor y apariencia de tu tienda.
           </p>
         </div>
 
-        <div className="flex gap-2 rounded-2xl border border-sage-200 bg-white p-1">
-          {[
-            { id: 'routes' as AdminTab, label: 'Hoja de Ruta (Lun/Mié/Vie)', icon: Truck },
-            { id: 'orders' as AdminTab, label: 'Pedidos & Transferencias', icon: CheckCircle },
-            { id: 'catalog' as AdminTab, label: 'Catálogo & Stock', icon: Package },
-          ].map((t) => (
+        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                tab === t.id ? 'bg-sage-500 text-white' : 'text-ink/75 hover:bg-oat'
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                tab === t.id
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <t.icon className="h-4 w-4" />
+              <t.icon className="h-3.5 w-3.5" />
               <span>{t.label}</span>
             </button>
           ))}
@@ -223,271 +433,821 @@ export function AdminPage() {
       </div>
 
       {toast && (
-        <div className="mt-4 rounded-2xl border border-sage-200 bg-sage-50 p-3 text-xs font-bold text-sage-700">
-          {toast}
+        <div className="mt-4 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-bold text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
         </div>
       )}
       {error && (
-        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs font-bold text-red-700">
           {error}
         </div>
       )}
 
-      {/* TAB 1: HOJA DE RUTA */}
-      {tab === 'routes' && routes && (
-        <div className="mt-6 space-y-6">
-          <div className="no-print flex items-center justify-between rounded-2xl border border-sage-200 bg-white p-4">
-            <div className="text-xs text-ink/75">
-              Mostrando despachos desde <strong>{routes.fromDate}</strong> hasta{' '}
-              <strong>{routes.toDate}</strong> · Total programados:{' '}
-              <strong>{routes.totalScheduledOrders}</strong>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-4 py-2 text-xs font-bold text-white hover:bg-sage-600"
-            >
-              <Printer className="h-4 w-4" />
-              Imprimir hoja de ruta
-            </button>
-          </div>
-
-          {routes.sheets.length === 0 ? (
-            <div className="rounded-3xl border border-sage-200 bg-white p-8 text-center text-sm text-ink/60">
-              No hay despachos programados para los próximos Lunes, Miércoles y Viernes.
-            </div>
-          ) : (
-            routes.sheets.map((sheet) => (
-              <div
-                key={sheet.deliveryDate}
-                className="overflow-hidden rounded-3xl border border-sage-200 bg-white shadow-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sage-200 bg-sage-50 px-6 py-4">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-ink">
-                      {sheet.dayLabelEs} ({sheet.deliveryDate})
-                    </h2>
-                    <p className="text-xs text-sage-700">
-                      Ventana: {sheet.timeWindow} hrs · {sheet.totalOrders} paradas
-                    </p>
+      {loadingData && products.length === 0 && orders.length === 0 ? (
+        <div className="mt-8 rounded-3xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+          Cargando datos de la tienda...
+        </div>
+      ) : (
+        <>
+          {/* TAB 1: RESUMEN */}
+          {tab === 'overview' && (
+            <div className="mt-6 space-y-6">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                    <span>Ventas Brutas (No anuladas)</span>
+                    <DollarSign className="h-4 w-4 text-emerald-600" />
                   </div>
-                  <div className="flex gap-6 text-right text-xs">
-                    <div>
-                      <span className="block text-ink/60">Total despachado</span>
-                      <span className="text-sm font-extrabold text-ink">
-                        {formatClp(sheet.totalAmountClp)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-terracotta-600">Por cobrar en ruta</span>
-                      <span className="text-sm font-extrabold text-terracotta-600">
-                        {formatClp(sheet.totalToCollectOnRouteClp)}
-                      </span>
-                    </div>
-                  </div>
+                  <p className="mt-3 text-3xl font-extrabold text-slate-900">
+                    {formatClp(metrics.revenueClp)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {metrics.totalOrders} pedidos históricos
+                  </p>
                 </div>
 
-                <div className="divide-y divide-sage-100">
-                  {sheet.stops.map((stop, idx) => (
-                    <div
-                      key={stop.orderId}
-                      className="flex flex-col justify-between gap-3 px-6 py-4 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sage-500 text-xs font-extrabold text-white">
-                            {idx + 1}
-                          </span>
-                          <span className="text-sm font-extrabold text-ink">
-                            {stop.commune} — {stop.shippingAddress}
-                          </span>
-                          <span className="rounded-full bg-sand px-2 py-0.5 text-[11px] font-bold">
-                            {stop.orderNumber}
-                          </span>
-                        </div>
-                        <p className="text-xs text-ink/75">
-                          <strong>{stop.customerName}</strong> · {stop.customerWhatsapp}
-                        </p>
-                        <p className="text-xs text-ink/65">
-                          {stop.itemsSummary.join(' | ')}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <div className="text-right text-xs">
-                          <span className="block font-bold text-ink">
-                            {PAYMENT_METHOD_LABEL[stop.paymentMethod]}
-                          </span>
-                          {stop.amountToCollectClp > 0 ? (
-                            <span className="font-extrabold text-terracotta-600">
-                              Cobrar: {formatClp(stop.amountToCollectClp)}
-                            </span>
-                          ) : (
-                            <span className="font-semibold text-sage-600">
-                              {PAYMENT_STATUS_LABEL[stop.paymentStatus]}
-                            </span>
-                          )}
-                        </div>
-                        <a
-                          href={`https://wa.me/${stop.customerWhatsapp.replace(/\D/g, '')}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="no-print rounded-xl bg-sage-100 p-2 text-sage-700 hover:bg-sage-200"
-                          title="Contactar cliente por WhatsApp"
-                        >
-                          <MessageCircle className="h-4 w-4" />
-                        </a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: PEDIDOS Y TRANSFERENCIAS */}
-      {tab === 'orders' && (
-        <div className="mt-6">
-          <AdminOrdersPanel
-            orders={orders}
-            onApproveTransfer={handleApproveTransfer}
-            onRejectTransfer={handleRejectTransfer}
-            onStatusChange={handleStatusChange}
-            onReload={loadAll}
-            onError={(msg) => setError(msg)}
-            onNotify={notify}
-          />
-        </div>
-      )}
-
-      {/* TAB 3: CATÁLOGO */}
-      {tab === 'catalog' && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-12">
-          <form
-            onSubmit={handleCreateProduct}
-            className="h-fit space-y-3 rounded-3xl border border-sage-200 bg-white p-5 lg:col-span-4"
-          >
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-ink">
-              <Plus className="h-4 w-4 text-sage-600" />
-              Nuevo Producto
-            </h2>
-            <input
-              required
-              placeholder="Nombre del producto"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="w-full rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs"
-            />
-            <input
-              required
-              placeholder="Marca (ej. Orijen)"
-              value={newBrand}
-              onChange={(e) => setNewBrand(e.target.value)}
-              className="w-full rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <select
-                value={newPetType}
-                onChange={(e) => setNewPetType(e.target.value as PetType)}
-                className="rounded-xl border border-sage-200 bg-oat px-2 py-2 text-xs"
-              >
-                <option value="DOG">Perro</option>
-                <option value="CAT">Gato</option>
-              </select>
-              <select
-                value={newLifeStage}
-                onChange={(e) => setNewLifeStage(e.target.value as LifeStage)}
-                className="rounded-xl border border-sage-200 bg-oat px-2 py-2 text-xs"
-              >
-                <option value="PUPPY">Cachorro</option>
-                <option value="ADULT">Adulto</option>
-                <option value="SENIOR">Senior</option>
-              </select>
-              <select
-                value={newFoodType}
-                onChange={(e) => setNewFoodType(e.target.value as FoodType)}
-                className="rounded-xl border border-sage-200 bg-oat px-2 py-2 text-xs"
-              >
-                <option value="DRY">Seco</option>
-                <option value="WET">Húmedo</option>
-                <option value="BARF">BARF</option>
-                <option value="SNACKS">Snacks</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                required
-                type="number"
-                step="0.1"
-                placeholder="Kg"
-                value={newWeight}
-                onChange={(e) => setNewWeight(e.target.value)}
-                className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs"
-              />
-              <input
-                required
-                type="number"
-                placeholder="Precio CLP"
-                value={newPrice}
-                onChange={(e) => setNewPrice(e.target.value)}
-                className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs"
-              />
-              <input
-                required
-                type="number"
-                placeholder="Stock"
-                value={newStock}
-                onChange={(e) => setNewStock(e.target.value)}
-                className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-sage-500 py-2.5 text-xs font-bold text-white hover:bg-sage-600"
-            >
-              Crear producto
-            </button>
-          </form>
-
-          <div className="space-y-3 lg:col-span-8">
-            {products.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-3xl border border-sage-200 bg-white p-4 shadow-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-ink">{p.name}</h3>
-                    <p className="text-xs text-ink/60">
-                      {p.brand} · {p.petType} · {p.lifeStage} · {p.foodType}
-                    </p>
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                    <span>Pedidos por Despachar</span>
+                    <ShoppingBag className="h-4 w-4 text-sky-600" />
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      p.active ? 'bg-sage-100 text-sage-700' : 'bg-gray-100 text-gray-500'
-                    }`}
+                  <p className="mt-3 text-3xl font-extrabold text-slate-900">
+                    {metrics.pendingDispatch}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTab('orders')}
+                    className="mt-1 text-[11px] font-bold text-emerald-700 hover:underline"
                   >
-                    {p.active ? 'Activo' : 'Inactivo'}
-                  </span>
+                    Gestionar repartidores →
+                  </button>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {p.variants.map((v) => (
-                    <span
-                      key={v.id}
-                      className="rounded-xl border border-sage-200 bg-oat px-3 py-1.5 text-xs"
-                    >
-                      <strong>{formatWeight(v.weightKg)}</strong> · {formatClp(v.priceClp)} ·
-                      Stock: <strong>{v.stock}</strong>
-                    </span>
-                  ))}
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                    <span>Catálogo & Ofertas</span>
+                    <Package className="h-4 w-4 text-indigo-600" />
+                  </div>
+                  <p className="mt-3 text-3xl font-extrabold text-slate-900">
+                    {metrics.totalProducts}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {metrics.totalVariants} formatos · {metrics.activeOffersCount} ofertas/packs
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                    <span>Alertas Stock Bajo (≤ 5)</span>
+                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                  </div>
+                  <p className="mt-3 text-3xl font-extrabold text-amber-600">
+                    {metrics.lowStockCount}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTab('catalog')}
+                    className="mt-1 text-[11px] font-bold text-slate-600 hover:underline"
+                  >
+                    Revisar inventario →
+                  </button>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
+
+              <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-slate-900">Últimos Pedidos</h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab('orders')}
+                    className="text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    Ver todos →
+                  </button>
+                </div>
+
+                {orders.length === 0 ? (
+                  <p className="mt-4 text-xs text-slate-500">Aún no hay pedidos registrados.</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-slate-100">
+                    {orders.slice(0, 6).map((o) => (
+                      <div
+                        key={o.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-extrabold text-slate-900">{o.orderNumber}</span>
+                          <span className="ml-2 text-slate-500">
+                            {o.customerName} · {o.commune ?? 'Retiro'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-bold text-slate-700">
+                            {DELIVERY_STATUS_LABEL[o.deliveryStatus ?? 'PENDING']}
+                          </span>
+                          <span className="font-extrabold text-slate-900">
+                            {formatClp(o.totalClp)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: PEDIDOS Y REPARTO */}
+          {tab === 'orders' && (
+            <div className="mt-6">
+              <AdminOrdersPanel
+                orders={orders}
+                onApproveTransfer={handleApproveTransfer}
+                onRejectTransfer={handleRejectTransfer}
+                onStatusChange={handleStatusChange}
+                onReload={loadAll}
+                onError={(msg) => setError(msg)}
+                onNotify={notify}
+              />
+            </div>
+          )}
+
+          {/* TAB 3: HOJA DE RUTA */}
+          {tab === 'routes' && routes && (
+            <div className="mt-6 space-y-6">
+              <div className="no-print flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="text-xs text-slate-600">
+                  Mostrando despachos desde <strong>{routes.fromDate}</strong> hasta{' '}
+                  <strong>{routes.toDate}</strong> · Total programados:{' '}
+                  <strong>{routes.totalScheduledOrders}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  <Printer className="h-4 w-4" />
+                  Imprimir hoja de ruta
+                </button>
+              </div>
+
+              {routes.sheets.length === 0 ? (
+                <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  No hay despachos programados para el período consultado.
+                </div>
+              ) : (
+                routes.sheets.map((sheet) => (
+                  <div
+                    key={sheet.deliveryDate}
+                    className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-slate-100/80 px-6 py-4">
+                      <div>
+                        <h2 className="text-lg font-extrabold text-slate-900">
+                          {sheet.dayLabelEs} ({sheet.deliveryDate})
+                        </h2>
+                        <p className="text-xs text-slate-600">
+                          Ventana: {sheet.timeWindow} hrs · {sheet.totalOrders} paradas
+                        </p>
+                      </div>
+                      <div className="flex gap-6 text-right text-xs">
+                        <div>
+                          <span className="block text-slate-500">Total despachado</span>
+                          <span className="text-sm font-extrabold text-slate-900">
+                            {formatClp(sheet.totalAmountClp)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-amber-700">Por cobrar en ruta</span>
+                          <span className="text-sm font-extrabold text-amber-700">
+                            {formatClp(sheet.totalToCollectOnRouteClp)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-100">
+                      {sheet.stops.map((stop, idx) => (
+                        <div
+                          key={stop.orderId}
+                          className="flex flex-col justify-between gap-3 px-6 py-4 sm:flex-row sm:items-center"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-extrabold text-white">
+                                {idx + 1}
+                              </span>
+                              <span className="text-sm font-extrabold text-slate-900">
+                                {stop.commune} — {stop.shippingAddress}
+                              </span>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold">
+                                {stop.orderNumber}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600">
+                              <strong>{stop.customerName}</strong> · {stop.customerWhatsapp}
+                            </p>
+                            <p className="text-xs text-slate-500">{stop.itemsSummary.join(' | ')}</p>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <div className="text-right text-xs">
+                              <span className="block font-bold text-slate-900">
+                                {PAYMENT_METHOD_LABEL[stop.paymentMethod]}
+                              </span>
+                              {stop.amountToCollectClp > 0 ? (
+                                <span className="font-extrabold text-amber-700">
+                                  Cobrar: {formatClp(stop.amountToCollectClp)}
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-emerald-700">
+                                  {PAYMENT_STATUS_LABEL[stop.paymentStatus]}
+                                </span>
+                              )}
+                            </div>
+                            <a
+                              href={`https://wa.me/${stop.customerWhatsapp.replace(/\D/g, '')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="no-print rounded-xl bg-emerald-100 p-2 text-emerald-800 hover:bg-emerald-200"
+                              title="Contactar cliente por WhatsApp"
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: CATÁLOGO Y VARIANTES */}
+          {tab === 'catalog' && (
+            <div className="mt-6 grid gap-6 lg:grid-cols-12">
+              <div className="space-y-6 lg:col-span-4">
+                <form
+                  onSubmit={handleCreateProduct}
+                  className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
+                >
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                    <Plus className="h-4 w-4 text-emerald-600" />
+                    Nuevo Producto
+                  </h2>
+                  <input
+                    required
+                    placeholder="Nombre del producto"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                  <input
+                    required
+                    placeholder="Marca / Línea"
+                    value={newBrand}
+                    onChange={(e) => setNewBrand(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    placeholder="Descripción breve"
+                    value={newDescription}
+                    onChange={(e) => setNewDescription(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="url"
+                    placeholder="URL de imagen (opcional)"
+                    value={newImageUrl}
+                    onChange={(e) => setNewImageUrl(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={newPetType}
+                      onChange={(e) => setNewPetType(e.target.value as PetType)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
+                    >
+                      <option value="DOG">Línea A</option>
+                      <option value="CAT">Línea B</option>
+                    </select>
+                    <select
+                      value={newLifeStage}
+                      onChange={(e) => setNewLifeStage(e.target.value as LifeStage)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
+                    >
+                      <option value="PUPPY">Inicial</option>
+                      <option value="ADULT">Estándar</option>
+                      <option value="SENIOR">Especial</option>
+                    </select>
+                    <select
+                      value={newFoodType}
+                      onChange={(e) => setNewFoodType(e.target.value as FoodType)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
+                    >
+                      <option value="DRY">Estándar</option>
+                      <option value="WET">Pack</option>
+                      <option value="BARF">Mayorista</option>
+                      <option value="SNACKS">Complemento</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      required
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      placeholder="Formato (Kg)"
+                      value={newWeight}
+                      onChange={(e) => setNewWeight(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                    <input
+                      required
+                      type="number"
+                      min="100"
+                      placeholder="Precio CLP"
+                      value={newPrice}
+                      onChange={(e) => setNewPrice(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                    <input
+                      required
+                      type="number"
+                      min="0"
+                      placeholder="Stock"
+                      value={newStock}
+                      onChange={(e) => setNewStock(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                    <input
+                      required
+                      type="number"
+                      min="0"
+                      max="50"
+                      placeholder="% Desc."
+                      value={newDiscount}
+                      onChange={(e) => setNewDiscount(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    Crear producto
+                  </button>
+                </form>
+
+                {products.length > 0 && (
+                  <form
+                    onSubmit={handleAddVariant}
+                    className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
+                  >
+                    <h2 className="text-sm font-extrabold text-slate-900">
+                      Agregar Formato (Kilo / Saco)
+                    </h2>
+                    <select
+                      value={variantTargetProductId}
+                      onChange={(e) => setVariantTargetProductId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        required
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        placeholder="Kg (ej. 15)"
+                        value={addVarWeight}
+                        onChange={(e) => setAddVarWeight(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      />
+                      <input
+                        required
+                        type="number"
+                        min="100"
+                        placeholder="Precio CLP"
+                        value={addVarPrice}
+                        onChange={(e) => setAddVarPrice(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      />
+                      <input
+                        required
+                        type="number"
+                        min="0"
+                        placeholder="Stock"
+                        value={addVarStock}
+                        onChange={(e) => setAddVarStock(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      />
+                      <input
+                        required
+                        type="number"
+                        min="0"
+                        max="50"
+                        placeholder="% Oferta"
+                        value={addVarDiscount}
+                        onChange={(e) => setAddVarDiscount(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      Agregar formato / variante
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <div className="space-y-3 lg:col-span-8">
+                {products.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900">{p.name}</h3>
+                        <p className="text-xs text-slate-500">
+                          {p.brand} · /{p.slug}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {p.active ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-2">
+                      {p.variants.map((v) => {
+                        const draft = variantDrafts[v.id] ?? {
+                          priceClp: String(v.priceClp),
+                          discountPercent: String(v.subscriptionDiscountPercent),
+                          stock: String(v.stock),
+                        };
+                        return (
+                          <div
+                            key={v.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="min-w-[140px]">
+                              <span className="font-extrabold text-slate-900">
+                                {formatWeight(v.weightKg)}
+                              </span>
+                              <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                {formatVariantTierLabel(v.weightKg)}
+                              </span>
+                              <p className="font-mono text-[10px] text-slate-400">{v.sku}</p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                                Precio:
+                                <input
+                                  type="number"
+                                  min="100"
+                                  value={draft.priceClp}
+                                  onChange={(e) =>
+                                    setVariantDrafts((prev) => ({
+                                      ...prev,
+                                      [v.id]: { ...draft, priceClp: e.target.value },
+                                    }))
+                                  }
+                                  className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                                Stock:
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={draft.stock}
+                                  onChange={(e) =>
+                                    setVariantDrafts((prev) => ({
+                                      ...prev,
+                                      [v.id]: { ...draft, stock: e.target.value },
+                                    }))
+                                  }
+                                  className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                disabled={savingVariantId === v.id}
+                                onClick={() => void handleUpdateVariant(v)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                              >
+                                <Save className="h-3 w-3" />
+                                Guardar
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: OFERTAS Y DESCUENTOS */}
+          {tab === 'offers' && (
+            <div className="mt-6 space-y-4">
+              <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                  <Flame className="h-4 w-4 text-orange-500" />
+                  Gestión de Ofertas, Packs Mayoristas y Descuentos por Volumen
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Configura el porcentaje de descuento (0% a 50%) o ajusta precios especiales directamente por presentación.
+                </p>
+
+                <div className="mt-4 divide-y divide-slate-100">
+                  {products.flatMap((p) =>
+                    p.variants.map((v) => {
+                      const draft = variantDrafts[v.id] ?? {
+                        priceClp: String(v.priceClp),
+                        discountPercent: String(v.subscriptionDiscountPercent),
+                        stock: String(v.stock),
+                      };
+                      const discountedPreview = Math.round(
+                        Number(draft.priceClp) * (1 - Number(draft.discountPercent) / 100)
+                      );
+                      return (
+                        <div
+                          key={v.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs"
+                        >
+                          <div>
+                            <p className="font-extrabold text-slate-900">
+                              {p.name} · {formatWeight(v.weightKg)}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {formatVariantTierLabel(v.weightKg)} · SKU: {v.sku} · Precio oferta:{' '}
+                              <strong className="text-emerald-700">
+                                {formatClp(Number.isNaN(discountedPreview) ? 0 : discountedPreview)}
+                              </strong>
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <label className="flex items-center gap-1 font-semibold text-slate-600">
+                              Precio base:
+                              <input
+                                type="number"
+                                min="100"
+                                value={draft.priceClp}
+                                onChange={(e) =>
+                                  setVariantDrafts((prev) => ({
+                                    ...prev,
+                                    [v.id]: { ...draft, priceClp: e.target.value },
+                                  }))
+                                }
+                                className="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 font-bold"
+                              />
+                            </label>
+                            <label className="flex items-center gap-1 font-semibold text-slate-600">
+                              Descuento (%):
+                              <input
+                                type="number"
+                                min="0"
+                                max="50"
+                                value={draft.discountPercent}
+                                onChange={(e) =>
+                                  setVariantDrafts((prev) => ({
+                                    ...prev,
+                                    [v.id]: { ...draft, discountPercent: e.target.value },
+                                  }))
+                                }
+                                className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 font-bold"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={savingVariantId === v.id}
+                              onClick={() => void handleUpdateVariant(v)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              Aplicar oferta
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: DATOS Y CONTACTO DE LA TIENDA */}
+          {tab === 'settings' && (
+            <form
+              onSubmit={handleSaveSettings}
+              className="mt-6 max-w-3xl space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs"
+            >
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Datos Públicos y Contacto de tu Tienda
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Los cambios se reflejan inmediatamente en tu vitrina pública y enlaces de WhatsApp.
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Nombre comercial *
+                  </label>
+                  <input
+                    required
+                    maxLength={120}
+                    type="text"
+                    value={settingsForm.name ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    WhatsApp de Ventas (+569...)
+                  </label>
+                  <input
+                    maxLength={30}
+                    type="tel"
+                    value={settingsForm.whatsappNumber ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        whatsappNumber: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Color Primario (#RRGGBB)
+                  </label>
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={
+                        HEX_COLOR_REGEX.test(settingsForm.primaryColor ?? '')
+                          ? (settingsForm.primaryColor as string)
+                          : '#4A6B5D'
+                      }
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          primaryColor: e.target.value,
+                        }))
+                      }
+                      className="h-10 w-12 cursor-pointer rounded-xl border border-slate-200 p-1"
+                    />
+                    <input
+                      type="text"
+                      value={settingsForm.primaryColor ?? ''}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          primaryColor: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Tagline / Subtítulo encabezado
+                  </label>
+                  <input
+                    maxLength={120}
+                    type="text"
+                    value={settingsForm.tagline ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, tagline: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Barra superior de anuncio
+                  </label>
+                  <input
+                    maxLength={200}
+                    type="text"
+                    value={settingsForm.announcementBar ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        announcementBar: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Título principal de portada
+                  </label>
+                  <input
+                    maxLength={180}
+                    type="text"
+                    value={settingsForm.heroTitle ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, heroTitle: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Subtítulo de portada
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={settingsForm.heroSubtitle ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        heroSubtitle: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">URL del Logo</label>
+                  <input
+                    type="url"
+                    value={settingsForm.logoUrl ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, logoUrl: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    URL Imagen Portada
+                  </label>
+                  <input
+                    type="url"
+                    value={settingsForm.heroImageUrl ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        heroImageUrl: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-6 py-3 text-xs font-extrabold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                {savingSettings ? 'Guardando cambios...' : 'Guardar datos de la tienda'}
+              </button>
+            </form>
+          )}
+        </>
       )}
-    </div>
+    </AdminLayout>
   );
 }

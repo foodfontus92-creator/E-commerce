@@ -1,11 +1,24 @@
-import { Link, NavLink } from 'react-router-dom';
-import { ShoppingBag, User, ShieldCheck, Building2, Sparkles } from 'lucide-react';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Building2,
+  Flame,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  User,
+  X,
+} from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
 import { getStoreInitials } from '../lib/tenant';
 
 export function Navbar() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const items = useCartStore((s) => s.items);
   const setDrawerOpen = useCartStore((s) => s.setDrawerOpen);
   const { itemCount } = computeCartTotals(items);
@@ -18,9 +31,47 @@ export function Navbar() {
   const brandBgStyle = { backgroundColor: primaryColor || 'var(--color-primary)' };
 
   const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  const quickQuery = searchParams.get('q') ?? '';
+  const isCatalogView =
+    location.pathname === '/' ||
+    location.pathname === '/catalogo' ||
+    location.pathname === '/ofertas';
+
+  const handleQuickSearch = (value: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (value.trim()) {
+      nextParams.set('q', value);
+    } else {
+      nextParams.delete('q');
+    }
+
+    if (isCatalogView) {
+      setSearchParams(nextParams, { replace: true });
+    } else {
+      const qs = nextParams.toString();
+      navigate(qs ? `/catalogo?${qs}` : '/catalogo');
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-sage-200/70 bg-oat/95 backdrop-blur-md">
+      {user?.role === 'ROLE_ADMIN' && (
+        <div className="bg-slate-900 px-4 py-1.5 text-center text-xs font-semibold text-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-amber-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Modo Vista Previa Tienda
+            </span>
+            <Link
+              to="/admin"
+              className="rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold text-white transition hover:bg-white/25"
+            >
+              Volver al Panel Admin →
+            </Link>
+          </div>
+        </div>
+      )}
+
       {announcementBar && (
         <div
           className="px-4 py-1.5 text-center text-xs font-medium text-white"
@@ -33,8 +84,8 @@ export function Navbar() {
         </div>
       )}
 
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
-        <Link to="/" className="flex items-center gap-2.5">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <Link to="/" className="flex shrink-0 items-center gap-2.5">
           {logoUrl ? (
             <img
               src={logoUrl}
@@ -61,26 +112,46 @@ export function Navbar() {
           </div>
         </Link>
 
-        <nav className="hidden items-center gap-6 text-sm font-semibold text-ink/80 md:flex">
+        <nav className="hidden items-center gap-5 text-sm font-semibold text-ink/80 md:flex">
           <NavLink
             to="/"
+            end
             className={({ isActive }) =>
-              isActive ? 'text-sage-600' : 'transition hover:text-sage-600'
+              isActive ? 'text-sage-600 font-bold' : 'transition hover:text-sage-600'
+            }
+          >
+            Inicio
+          </NavLink>
+          <NavLink
+            to="/catalogo"
+            className={({ isActive }) =>
+              isActive ? 'text-sage-600 font-bold' : 'transition hover:text-sage-600'
             }
           >
             Catálogo
           </NavLink>
-          <a href="#store-info" className="transition hover:text-sage-600">
-            Información
-          </a>
+          <NavLink
+            to="/ofertas"
+            className={({ isActive }) =>
+              `inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition ${
+                isActive
+                  ? 'bg-terracotta-500 text-white shadow-xs'
+                  : 'bg-terracotta-50 text-terracotta-600 hover:bg-terracotta-100'
+              }`
+            }
+          >
+            <Flame className="h-3.5 w-3.5" />
+            Ofertas / Packs
+          </NavLink>
+
           {user && !isAdminRole && (
             <NavLink
               to="/account"
               className={({ isActive }) =>
-                isActive ? 'text-sage-600' : 'transition hover:text-sage-600'
+                isActive ? 'text-sage-600 font-bold' : 'transition hover:text-sage-600'
               }
             >
-              Mis Pedidos y Suscripciones
+              Mis Pedidos
             </NavLink>
           )}
           {user?.role === 'ROLE_ADMIN' && (
@@ -95,7 +166,7 @@ export function Navbar() {
               }
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Panel Admin
+              Admin
             </NavLink>
           )}
           {user?.role === 'ROLE_SUPER_ADMIN' && (
@@ -110,12 +181,35 @@ export function Navbar() {
               }
             >
               <Building2 className="h-3.5 w-3.5" />
-              SuperAdmin SaaS
+              SuperAdmin
             </NavLink>
           )}
         </nav>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          {/* Buscador rápido en tiempo real */}
+          <div className="relative hidden sm:block sm:w-44 lg:w-60">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink/45" />
+            <input
+              type="text"
+              value={quickQuery}
+              onChange={(e) => handleQuickSearch(e.target.value)}
+              placeholder="Buscar producto..."
+              aria-label="Buscar en catálogo"
+              className="w-full rounded-full border border-sage-200 bg-white py-2 pl-8 pr-7 text-xs font-medium text-ink placeholder:text-ink/45 focus:border-sage-500 focus:outline-none"
+            />
+            {quickQuery && (
+              <button
+                type="button"
+                onClick={() => handleQuickSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink/45 hover:text-ink"
+                aria-label="Limpiar búsqueda"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
           {user ? (
             <Link
               to={
@@ -176,6 +270,51 @@ export function Navbar() {
               )}
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Sub-barra móvil: enlaces directos y buscador en pantallas pequeñas */}
+      <div className="flex items-center justify-between gap-2 border-t border-sage-200/60 px-4 py-2 md:hidden">
+        <div className="flex items-center gap-2 text-xs font-bold">
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) =>
+              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+            }
+          >
+            Inicio
+          </NavLink>
+          <NavLink
+            to="/catalogo"
+            className={({ isActive }) =>
+              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+            }
+          >
+            Catálogo
+          </NavLink>
+          <NavLink
+            to="/ofertas"
+            className={({ isActive }) =>
+              `inline-flex items-center gap-1 rounded-lg px-2.5 py-1 ${
+                isActive ? 'bg-terracotta-500 text-white' : 'bg-terracotta-50 text-terracotta-600'
+              }`
+            }
+          >
+            <Flame className="h-3 w-3" />
+            Ofertas
+          </NavLink>
+        </div>
+
+        <div className="relative flex-1 sm:hidden">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink/45" />
+          <input
+            type="text"
+            value={quickQuery}
+            onChange={(e) => handleQuickSearch(e.target.value)}
+            placeholder="Buscar..."
+            className="w-full rounded-full border border-sage-200 bg-white py-1.5 pl-8 pr-3 text-xs text-ink focus:border-sage-500 focus:outline-none"
+          />
         </div>
       </div>
     </header>

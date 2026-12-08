@@ -35,9 +35,11 @@ function AppShell() {
 
   const portalMode = isPlatformPortalMode();
   const isSuperAdminRoute = location.pathname.startsWith('/superadmin');
+  const isAdminRoute = location.pathname.startsWith('/admin');
   const isPlatformRoute =
     portalMode ||
     isSuperAdminRoute ||
+    isAdminRoute ||
     location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/auth');
 
@@ -55,6 +57,15 @@ function AppShell() {
     return (
       <Routes>
         <Route path="/superadmin" element={<SuperAdminPage />} />
+      </Routes>
+    );
+  }
+
+  if (isAdminRoute && !portalMode) {
+    return (
+      <Routes>
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/orders" element={<AdminOrdersPage />} />
       </Routes>
     );
   }
@@ -165,8 +176,10 @@ function AppShell() {
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
             <AlertTriangle className="h-7 w-7" />
           </div>
-          <h1 className="mt-4 text-xl font-extrabold text-ink">Error de conexión</h1>
-          <p className="mt-2 text-sm text-ink/70">{tenantError}</p>
+          <h1 className="mt-4 text-xl font-extrabold text-ink">No pudimos abrir la tienda</h1>
+          <p className="mt-2 text-sm text-ink/70">
+            No fue posible obtener la configuración de esta vitrina en este momento. Intenta nuevamente en unos segundos.
+          </p>
           <button
             type="button"
             onClick={() => void fetchStorefrontConfig()}
@@ -186,7 +199,9 @@ function AppShell() {
       <CartDrawer />
       <main className="flex-1">
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<HomePage mode="home" />} />
+            <Route path="/catalogo" element={<HomePage mode="catalog" />} />
+            <Route path="/ofertas" element={<HomePage mode="offers" />} />
             <Route path="/producto/:slug" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/checkout/webpay-return" element={<WebpayReturnPage />} />

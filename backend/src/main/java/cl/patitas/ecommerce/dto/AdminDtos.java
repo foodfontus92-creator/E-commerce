@@ -5,6 +5,7 @@ import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PaymentMethod;
 import cl.patitas.ecommerce.domain.enums.PaymentStatus;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -63,5 +64,44 @@ public final class AdminDtos {
         LocalDate toDate,
         int totalScheduledOrders,
         List<DispatchDaySheetDto> sheets
+    ) {}
+
+    public record StoreSettingsResponse(
+        String slug,
+        String name,
+        String whatsappNumber,
+        String primaryColor,
+        String logoUrl,
+        String tagline,
+        String announcementBar,
+        String heroTitle,
+        String heroSubtitle,
+        String heroImageUrl
+    ) {}
+
+    public record UpdateStoreSettingsRequest(
+        @Size(max = 120)
+        String name,
+
+        @Size(max = 30)
+        String whatsappNumber,
+
+        @Pattern(regexp = "^#[0-9a-fA-F]{6}$", message = "El color primario debe ser hexadecimal (#RRGGBB).")
+        String primaryColor,
+
+        String logoUrl,
+
+        @Size(max = 120)
+        String tagline,
+
+        @Size(max = 200)
+        String announcementBar,
+
+        @Size(max = 180)
+        String heroTitle,
+
+        String heroSubtitle,
+
+        String heroImageUrl
     ) {}
 }

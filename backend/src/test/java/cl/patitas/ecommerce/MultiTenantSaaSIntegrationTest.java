@@ -496,7 +496,43 @@ class MultiTenantSaaSIntegrationTest {
             .andExpect(jsonPath("$", hasSize(1)))
             .andExpect(jsonPath("$[0].slug").value("patitas"));
 
-        // 2. Crear pedido como cliente invitado y verificar estado PENDING inicial
+        // 2. Crear cliente autenticado, rechazar anónimo (401) y crear pedido con sesión válida
+        mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "fullName": "Camila Soto",
+                      "email": "camila.soto@test.cl",
+                      "password": "CamilaStrong2026!",
+                      "phoneWhatsapp": "+56955551234",
+                      "address": "Av. Providencia 1234",
+                      "commune": "Providencia"
+                    }
+                    """))
+            .andExpect(status().isCreated());
+
+        MvcResult custLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"camila.soto@test.cl\",\"password\":\"CamilaStrong2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie custCookie = custLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        // Cliente actualiza su perfil y cambia su contraseña
+        mockMvc.perform(patch("/api/v1/auth/profile")
+                .cookie(custCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fullName\":\"Camila Soto Pérez\",\"phoneWhatsapp\":\"+56955551234\",\"address\":\"Av. Italia 999\",\"commune\":\"Ñuñoa\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.fullName").value("Camila Soto Pérez"))
+            .andExpect(jsonPath("$.commune").value("Ñuñoa"));
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                .cookie(custCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"CamilaStrong2026!\",\"newPassword\":\"CamilaNueva2026!\"}"))
+            .andExpect(status().isOk());
+
         Product prod = productRepository.findAllByTenantIdOrderByNameAsc(patitasId).getFirst();
         String variantId = prod.getVariants().getFirst().getId().toString();
         String customerOrderBody = """
@@ -515,7 +551,13 @@ class MultiTenantSaaSIntegrationTest {
             }
             """.formatted(variantId);
 
+        mockMvc.perform(post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(customerOrderBody))
+            .andExpect(status().isUnauthorized());
+
         MvcResult createdRes = mockMvc.perform(post("/api/v1/orders")
+                .cookie(custCookie)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(customerOrderBody))
             .andExpect(status().isCreated())
@@ -589,5 +631,18 @@ class MultiTenantSaaSIntegrationTest {
             .andExpect(jsonPath("$.driverName").value("Juan Pérez"))
             .andExpect(jsonPath("$.driverPhone").value("+56977771111"))
             .andExpect(jsonPath("$.deliveryNotes").value("Portón azul, llamar al llegar"));
+
+        // 5. Admin de tienda consulta y actualiza datos/contacto de su tienda
+        mockMvc.perform(get("/api/v1/admin/store-settings").cookie(adminCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slug").value("patitas"));
+
+        mockMvc.perform(patch("/api/v1/admin/store-settings")
+                .cookie(adminCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Patitas Renovado\",\"whatsappNumber\":\"+56999887766\",\"tagline\":\"Calidad Superior\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Patitas Renovado"))
+            .andExpect(jsonPath("$.whatsappNumber").value("+56999887766"));
     }
 }

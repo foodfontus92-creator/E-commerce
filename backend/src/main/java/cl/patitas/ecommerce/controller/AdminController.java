@@ -1,8 +1,10 @@
 package cl.patitas.ecommerce.controller;
 
 import cl.patitas.ecommerce.dto.AdminDtos.DispatchRouteResponse;
+import cl.patitas.ecommerce.dto.AdminDtos.StoreSettingsResponse;
 import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderDeliveryRequest;
 import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderStatusRequest;
+import cl.patitas.ecommerce.dto.AdminDtos.UpdateStoreSettingsRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
 import cl.patitas.ecommerce.service.AdminDispatchService;
@@ -117,5 +119,19 @@ public class AdminController {
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
     ) {
         return ResponseEntity.ok(adminDispatchService.generateDispatchRoutes(from, to));
+    }
+
+    @GetMapping("/store-settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreSettingsResponse> getStoreSettings() {
+        return ResponseEntity.ok(adminDispatchService.getStoreSettings());
+    }
+
+    @PatchMapping("/store-settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreSettingsResponse> updateStoreSettings(
+        @Valid @RequestBody UpdateStoreSettingsRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateStoreSettings(request));
     }
 }

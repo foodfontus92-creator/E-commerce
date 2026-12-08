@@ -4,14 +4,17 @@ import { AlertCircle, LogIn, UserPlus } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { extractErrorMessage } from '../lib/api';
 import { RM_COMMUNES, isValidChileanWhatsapp } from '../lib/format';
+import { isPlatformPortalMode } from '../lib/tenant';
 
 export function AuthPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const login = useAuthStore((s) => s.login);
   const register = useAuthStore((s) => s.register);
+  const portalMode = isPlatformPortalMode();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const activeMode = portalMode ? 'login' : mode;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -26,7 +29,7 @@ export function AuthPage() {
     setError(null);
     setLoading(true);
     try {
-      if (mode === 'login') {
+      if (activeMode === 'login') {
         const user = await login(email, password);
         const redirectTarget = searchParams.get('redirect');
         if (redirectTarget && redirectTarget.startsWith('/')) {
@@ -52,7 +55,12 @@ export function AuthPage() {
           address: address.trim() || undefined,
           commune,
         });
-        navigate('/account');
+        const redirectTarget = searchParams.get('redirect');
+        if (redirectTarget && redirectTarget.startsWith('/')) {
+          navigate(redirectTarget);
+        } else {
+          navigate('/account');
+        }
       }
     } catch (err) {
       setError(extractErrorMessage(err, 'No pudimos autenticar tu cuenta.'));
@@ -64,32 +72,47 @@ export function AuthPage() {
   return (
     <div className="mx-auto max-w-md px-4 py-12">
       <div className="rounded-3xl border border-sage-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-oat p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
-              mode === 'login' ? 'bg-sage-500 text-white shadow-xs' : 'text-ink/70'
-            }`}
-          >
-            Iniciar Sesión
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
-              mode === 'register' ? 'bg-sage-500 text-white shadow-xs' : 'text-ink/70'
-            }`}
-          >
-            Crear Cuenta
-          </button>
-        </div>
+        {portalMode ? (
+          <div className="border-b border-sage-100 pb-4 text-center">
+            <h1 className="text-lg font-extrabold text-ink">Acceso Plataforma FodTech</h1>
+            <p className="mt-1 text-xs text-ink/65">
+              Consola SaaS para SuperAdmin y administradores autorizados
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-oat p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
+                activeMode === 'login' ? 'bg-sage-500 text-white shadow-xs' : 'text-ink/70'
+              }`}
+            >
+              Iniciar Sesión
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
+                activeMode === 'register' ? 'bg-sage-500 text-white shadow-xs' : 'text-ink/70'
+              }`}
+            >
+              Crear Cuenta
+            </button>
+          </div>
+        )}
+
+        {searchParams.get('redirect') === '/checkout' && (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-center text-xs font-bold text-amber-800">
+            Inicia sesión o crea tu cuenta para completar tu compra
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
@@ -99,7 +122,7 @@ export function AuthPage() {
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {mode === 'register' && (
+          {activeMode === 'register' && (
             <>
               <div>
                 <label className="block text-xs font-bold text-ink/75">Nombre completo</label>
@@ -168,12 +191,12 @@ export function AuthPage() {
             <input
               required
               type="password"
-              minLength={mode === 'register' ? 10 : undefined}
+              minLength={activeMode === 'register' ? 10 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
             />
-            {mode === 'register' && (
+            {activeMode === 'register' && (
               <p className="mt-1 text-[11px] text-ink/60">
                 Mínimo 10 caracteres, incluyendo mayúscula, minúscula, número y símbolo.
               </p>
@@ -185,23 +208,16 @@ export function AuthPage() {
             disabled={loading}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 py-3.5 text-sm font-extrabold text-white transition hover:bg-sage-600 disabled:opacity-60"
           >
-            {mode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
+            {activeMode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
             <span>
               {loading
                 ? 'Ingresando...'
-                : mode === 'login'
+                : activeMode === 'login'
                 ? 'Ingresar a mi cuenta'
                 : 'Registrarme'}
             </span>
           </button>
         </form>
-
-        <div className="mt-6 rounded-2xl border border-sage-100 bg-oat p-3.5 text-[11px] text-ink/70">
-          <p className="font-bold text-ink">Cuentas de prueba (Seed):</p>
-          <p className="mt-1">Cliente: cliente@patitascl.cl / ClientePatitas2026!</p>
-          <p>Admin tienda: admin@patitascl.cl / AdminPatitas2026!</p>
-          <p>SuperAdmin SaaS: superadmin@fodtech.cl / SuperAdminFodtech2026!</p>
-        </div>
       </div>
     </div>
   );

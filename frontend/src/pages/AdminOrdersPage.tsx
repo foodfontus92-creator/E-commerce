@@ -23,6 +23,7 @@ import {
 } from '../lib/format';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
+import { AdminLayout } from '../components/AdminLayout';
 import type {
   DeliveryStatus,
   OrderResponse,
@@ -423,26 +424,26 @@ export function AdminOrdersPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <AdminLayout>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">
+          <h1 className="text-2xl font-extrabold text-slate-900">
             Gestión de Pedidos y Repartidores
           </h1>
-          <p className="text-xs text-ink/65">
+          <p className="text-xs text-slate-500">
             Flujo de entrega, asignación de conductor y envío de hoja de ruta por WhatsApp.
           </p>
         </div>
         <Link
           to="/admin"
-          className="rounded-xl border border-sage-200 bg-white px-4 py-2 text-xs font-bold text-ink hover:border-sage-500"
+          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-slate-300"
         >
           Volver al Panel Admin
         </Link>
       </div>
 
       {toast && (
-        <div className="mb-4 rounded-2xl border border-sage-200 bg-sage-50 p-3 text-xs font-bold text-sage-700">
+        <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">
           {toast}
         </div>
       )}
@@ -453,7 +454,7 @@ export function AdminOrdersPage() {
       )}
 
       {loading && orders.length === 0 ? (
-        <div className="rounded-3xl border border-sage-200 bg-white p-10 text-center text-sm text-ink/60">
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Cargando pedidos...
         </div>
       ) : (
@@ -479,6 +480,6 @@ export function AdminOrdersPage() {
           onNotify={notify}
         />
       )}
-    </div>
+    </AdminLayout>
   );
 }

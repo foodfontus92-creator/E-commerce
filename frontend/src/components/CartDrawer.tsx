@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight, ShoppingBag } from 'lucide-react';
+import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight, ShoppingBag, Lock } from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/format';
@@ -27,6 +27,10 @@ export function CartDrawer() {
 
   const handleCheckout = () => {
     setDrawerOpen(false);
+    if (!user) {
+      navigate('/login?redirect=/checkout');
+      return;
+    }
     navigate('/checkout');
   };
 
@@ -209,12 +213,19 @@ export function CartDrawer() {
               </div>
             </div>
 
+            {!user && (
+              <p className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                Inicia sesión o crea tu cuenta para completar tu compra.
+              </p>
+            )}
+
             <button
               type="button"
               onClick={handleCheckout}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-sage-600"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-sage-600"
             >
-              <span>Ir al Checkout</span>
+              <span>{user ? 'Finalizar compra / Pagar' : 'Iniciar sesión para pagar'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

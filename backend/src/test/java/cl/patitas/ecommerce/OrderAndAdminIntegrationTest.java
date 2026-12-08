@@ -107,6 +107,15 @@ class OrderAndAdminIntegrationTest {
         admin.setRole(Role.ROLE_ADMIN);
         userRepository.save(admin);
 
+        User customer = new User();
+        customer.setTenantId(patitas.getId());
+        customer.setFullName("Cliente Test");
+        customer.setEmail("cliente@test.cl");
+        customer.setPasswordHash(passwordEncoder.encode("ClienteTest2026!"));
+        customer.setPhoneWhatsapp("+56977778888");
+        customer.setRole(Role.ROLE_CUSTOMER);
+        userRepository.save(customer);
+
         Product product = new Product();
         product.setTenantId(patitas.getId());
         product.setName("Acana Puppy");
@@ -133,6 +142,13 @@ class OrderAndAdminIntegrationTest {
 
     @Test
     void rejectsManipulatedTuesdayDeliveryDate() throws Exception {
+        MvcResult custLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"cliente@test.cl\",\"password\":\"ClienteTest2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie customerCookie = custLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
         String body = """
             {
               "customerName": "Sofía Silva",
@@ -149,7 +165,15 @@ class OrderAndAdminIntegrationTest {
             }
             """.formatted(variantId);
 
+        // Anónimo no puede crear orden -> 401
         mockMvc.perform(post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isUnauthorized());
+
+        // Autenticado con fecha inválida -> 400
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(customerCookie)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
             .andExpect(status().isBadRequest())
@@ -158,6 +182,13 @@ class OrderAndAdminIntegrationTest {
 
     @Test
     void bankTransferFlowAdminApprovalAndDispatchRouteSheet() throws Exception {
+        MvcResult custLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"cliente@test.cl\",\"password\":\"ClienteTest2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie customerCookie = custLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
         String orderBody = """
             {
               "customerName": "Pedro Pascal",
@@ -176,6 +207,7 @@ class OrderAndAdminIntegrationTest {
             """.formatted(variantId);
 
         MvcResult createResult = mockMvc.perform(post("/api/v1/orders")
+                .cookie(customerCookie)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(orderBody))
             .andExpect(status().isCreated())

@@ -61,4 +61,36 @@ public final class AuthDtos {
         UserProfileResponse user,
         long accessExpiresInMs
     ) {}
+
+    public record UpdateProfileRequest(
+        @NotBlank(message = "El nombre completo es obligatorio.")
+        @Size(max = 150)
+        String fullName,
+
+        @NotBlank(message = "El WhatsApp es obligatorio.")
+        @Pattern(regexp = "^\\+569\\d{8}$", message = "El WhatsApp debe tener formato chileno +569XXXXXXXX.")
+        String phoneWhatsapp,
+
+        @Size(max = 255)
+        String address,
+
+        @Size(max = 100)
+        String commune
+    ) {}
+
+    public record ChangePasswordRequest(
+        @NotBlank(message = "La contraseña actual es obligatoria.")
+        String currentPassword,
+
+        @NotBlank(message = "La nueva contraseña es obligatoria.")
+        @Pattern(
+            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z\\d]).{10,100}$",
+            message = "La nueva contraseña debe tener al menos 10 caracteres, incluir mayúscula, minúscula, número y símbolo."
+        )
+        String newPassword
+    ) {}
+
+    public record PasswordChangedResponse(
+        String message
+    ) {}
 }

@@ -129,6 +129,42 @@ public class AuthService {
         return dtoMapper.toUserProfile(user);
     }
 
+    @Transactional
+    public UserProfileResponse updateProfile(UUID userId, UpdateProfileRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        User user = userRepository.findByIdAndTenantId(userId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado en esta tienda."));
+
+        user.setFullName(inputSanitizer.sanitizePlainText(request.fullName()));
+        user.setPhoneWhatsapp(request.phoneWhatsapp().trim());
+        user.setAddress(
+            request.address() != null && !request.address().isBlank()
+                ? inputSanitizer.sanitizePlainText(request.address())
+                : null
+        );
+        user.setCommune(
+            request.commune() != null && !request.commune().isBlank()
+                ? inputSanitizer.sanitizePlainText(request.commune())
+                : null
+        );
+        return dtoMapper.toUserProfile(userRepository.save(user));
+    }
+
+    @Transactional
+    public PasswordChangedResponse changePassword(UUID userId, ChangePasswordRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        User user = userRepository.findByIdAndTenantId(userId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado en esta tienda."));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new BusinessValidationException("La contraseña actual ingresada es incorrecta.");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+        return new PasswordChangedResponse("Tu contraseña ha sido actualizada correctamente.");
+    }
+
     private IssuedSession issueSessionForUser(User user) {
         SecurityUser securityUser = new SecurityUser(user);
         String accessToken = jwtService.generateAccessToken(securityUser);

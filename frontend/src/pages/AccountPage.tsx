@@ -1,25 +1,67 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { LogOut, Package, RefreshCw } from 'lucide-react';
+import {
+  CheckCircle2,
+  KeyRound,
+  LogOut,
+  MapPin,
+  Package,
+  RefreshCw,
+  ShoppingBag,
+  Truck,
+  User as UserIcon,
+} from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
+  DELIVERY_STATUS_LABEL,
   ORDER_STATUS_LABEL,
   PAYMENT_STATUS_LABEL,
+  RM_COMMUNES,
   formatClp,
   formatWeight,
+  isValidChileanWhatsapp,
 } from '../lib/format';
 import { useAuthStore } from '../store/useAuthStore';
-import type { DeliveryDay, OrderResponse, SubscriptionResponse } from '../types/api';
+import type {
+  ChangePasswordPayload,
+  DeliveryDay,
+  OrderResponse,
+  SubscriptionResponse,
+  UpdateProfilePayload,
+} from '../types/api';
+
+type AccountTab = 'orders' | 'profile' | 'security';
 
 export function AccountPage() {
   const navigate = useNavigate();
-  const { user, initialized, logout } = useAuthStore();
+  const { user, initialized, logout, refreshProfile } = useAuthStore();
+
+  const [tab, setTab] = useState<AccountTab>('orders');
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionResponse[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Perfil y dirección
+  const [fullName, setFullName] = useState('');
+  const [phoneWhatsapp, setPhoneWhatsapp] = useState('+569');
+  const [address, setAddress] = useState('');
+  const [commune, setCommune] = useState('Providencia');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Cambio de contraseña
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   useEffect(() => {
-    if (!initialized || !user) return;
+    if (!initialized || !user || user.role !== 'ROLE_CUSTOMER') return;
+    setFullName(user.fullName);
+    setPhoneWhatsapp(user.phoneWhatsapp);
+    setAddress(user.address ?? '');
+    setCommune(user.commune || 'Providencia');
+
     Promise.all([
       api.get<OrderResponse[]>('/orders/my-orders'),
       api.get<SubscriptionResponse[]>('/subscriptions'),
@@ -28,7 +70,9 @@ export function AccountPage() {
         setOrders(ordersRes.data);
         setSubscriptions(subsRes.data);
       })
-      .catch((err) => setError(extractErrorMessage(err)));
+      .catch((err) =>
+        setError(extractErrorMessage(err, 'No pudimos cargar tu historial de compras.'))
+      );
   }, [initialized, user]);
 
   if (!initialized) {
@@ -43,151 +87,453 @@ export function AccountPage() {
     return <Navigate to="/login" replace />;
   }
 
+  if (user.role === 'ROLE_ADMIN') {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (user.role === 'ROLE_SUPER_ADMIN') {
+    return <Navigate to="/superadmin" replace />;
+  }
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 4000);
+  };
+
   const updateSubscription = async (
     id: string,
     payload: { preferredDeliveryDay?: DeliveryDay; active?: boolean }
   ) => {
+    setError(null);
     try {
       const { data } = await api.patch<SubscriptionResponse>(`/subscriptions/${id}`, payload);
       setSubscriptions((prev) => prev.map((s) => (s.id === id ? data : s)));
+      showToast('Suscripción actualizada.');
     } catch (err) {
-      setError(extractErrorMessage(err));
+      setError(extractErrorMessage(err, 'No se pudo actualizar la suscripción.'));
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!isValidChileanWhatsapp(phoneWhatsapp)) {
+      setError('El WhatsApp debe tener formato +569XXXXXXXX.');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      const payload: UpdateProfilePayload = {
+        fullName: fullName.trim(),
+        phoneWhatsapp: phoneWhatsapp.trim(),
+        address: address.trim() || undefined,
+        commune,
+      };
+      await api.patch('/auth/profile', payload);
+      await refreshProfile();
+      showToast('Tus datos personales y dirección fueron actualizados.');
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No pudimos guardar tus datos.'));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (newPassword !== confirmPassword) {
+      setError('Las contraseñas nuevas no coinciden.');
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const payload: ChangePasswordPayload = {
+        currentPassword,
+        newPassword,
+      };
+      const { data } = await api.patch<{ message: string }>('/auth/password', payload);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast(data.message || 'Contraseña actualizada correctamente.');
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo cambiar la contraseña.'));
+    } finally {
+      setSavingPassword(false);
     }
   };
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Cabecera Exclusiva Cliente */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-sage-200 bg-white p-6 shadow-xs">
-        <div>
-          <h1 className="text-2xl font-extrabold text-ink">Hola, {user.fullName}</h1>
-          <p className="text-xs text-ink/65">
-            {user.email} · {user.phoneWhatsapp}
-          </p>
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sage-100 text-sage-700">
+            <UserIcon className="h-6 w-6" />
+          </div>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-sage-600">
+              Portal de Cliente
+            </span>
+            <h1 className="text-xl font-extrabold text-ink sm:text-2xl">
+              Hola, {user.fullName}
+            </h1>
+            <p className="text-xs text-ink/65">
+              {user.email} · {user.phoneWhatsapp}
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            await logout();
-            navigate('/');
-          }}
-          className="inline-flex items-center gap-2 rounded-xl border border-sage-200 px-4 py-2 text-xs font-bold text-ink hover:bg-oat"
-        >
-          <LogOut className="h-4 w-4" />
-          Cerrar sesión
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/catalogo"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-sage-600"
+          >
+            <ShoppingBag className="h-4 w-4" />
+            Seguir comprando
+          </Link>
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              navigate('/');
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-sage-200 px-4 py-2 text-xs font-bold text-ink hover:bg-oat"
+          >
+            <LogOut className="h-4 w-4" />
+            Cerrar sesión
+          </button>
+        </div>
       </div>
 
+      {/* Tabs de Portal Cliente */}
+      <div className="mt-5 flex flex-wrap gap-2 rounded-2xl border border-sage-200 bg-white p-1.5 w-fit">
+        {(
+          [
+            { id: 'orders', label: 'Mis Compras y Seguimiento', icon: Package },
+            { id: 'profile', label: 'Datos y Dirección', icon: MapPin },
+            { id: 'security', label: 'Cambiar Contraseña', icon: KeyRound },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              setTab(item.id);
+              setError(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === item.id
+                ? 'bg-sage-500 text-white shadow-xs'
+                : 'text-ink/75 hover:bg-oat'
+            }`}
+          >
+            <item.icon className="h-4 w-4" />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {toast && (
+        <div className="mt-4 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-bold text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
       {error && (
-        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs font-semibold text-red-700">
           {error}
         </div>
       )}
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-12">
-        {/* Suscripciones */}
-        <section className="space-y-4 lg:col-span-5">
-          <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
-            <RefreshCw className="h-5 w-5 text-terracotta-500" />
-            Mis Suscripciones Mensuales
-          </h2>
-          {subscriptions.length === 0 ? (
-            <div className="rounded-3xl border border-sage-200 bg-white p-6 text-xs text-ink/65">
-              Aún no tienes suscripciones activas. Activa la opción "Suscripción mensual" al agregar un producto al carrito.
-            </div>
-          ) : (
-            subscriptions.map((sub) => (
-              <div
-                key={sub.id}
-                className="rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-ink">{sub.productName}</h3>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      sub.active
-                        ? 'bg-sage-100 text-sage-700'
-                        : 'bg-gray-100 text-gray-600'
-                    }`}
-                  >
-                    {sub.active ? 'Activa' : 'Pausada'}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-ink/65">
-                  {formatWeight(sub.weightKg)} · {formatClp(sub.subscriptionPriceClp)} (-
-                  {sub.discountPercent}%) · Próximo ciclo: {sub.nextBillingDate}
+      {/* TAB 1: Compras, Seguimiento en Vivo y Suscripciones */}
+      {tab === 'orders' && (
+        <div className="mt-6 grid gap-8 lg:grid-cols-12">
+          <section className="space-y-4 lg:col-span-7">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
+              <Package className="h-5 w-5 text-sage-600" />
+              Historial de Compras ({orders.length})
+            </h2>
+            {orders.length === 0 ? (
+              <div className="rounded-3xl border border-sage-200 bg-white p-8 text-center">
+                <p className="text-sm font-bold text-ink">
+                  Todavía no registras pedidos con esta cuenta.
                 </p>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <select
-                    value={sub.preferredDeliveryDay}
-                    onChange={(e) =>
-                      updateSubscription(sub.id, {
-                        preferredDeliveryDay: e.target.value as DeliveryDay,
-                      })
-                    }
-                    className="rounded-xl border border-sage-200 bg-oat px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <option value="MONDAY">Día preferido: Lunes</option>
-                    <option value="WEDNESDAY">Día preferido: Miércoles</option>
-                    <option value="FRIDAY">Día preferido: Viernes</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => updateSubscription(sub.id, { active: !sub.active })}
-                    className="rounded-xl border border-sage-200 px-3 py-1.5 text-xs font-bold text-ink hover:bg-oat"
-                  >
-                    {sub.active ? 'Pausar' : 'Reactivar'}
-                  </button>
-                </div>
+                <Link
+                  to="/catalogo"
+                  className="mt-4 inline-block rounded-xl bg-sage-500 px-4 py-2 text-xs font-bold text-white"
+                >
+                  Explorar catálogo
+                </Link>
               </div>
-            ))
-          )}
-        </section>
+            ) : (
+              orders.map((order) => (
+                <div
+                  key={order.id}
+                  className="space-y-3 rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/checkout/confirmation/${order.orderNumber}`}
+                          className="text-sm font-extrabold text-sage-600 hover:underline"
+                        >
+                          {order.orderNumber}
+                        </Link>
+                        <span className="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
+                          {ORDER_STATUS_LABEL[order.orderStatus]}
+                        </span>
+                        <span className="rounded-full bg-terracotta-50 px-2.5 py-0.5 text-[11px] font-bold text-terracotta-600">
+                          Despacho: {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-ink/60">
+                        Entrega: <strong>{order.scheduledDeliveryDate}</strong> (
+                        {order.deliveryTimeWindow}) ·{' '}
+                        {order.deliveryType === 'STORE_PICKUP'
+                          ? 'Retiro en tienda'
+                          : `${order.shippingAddress ?? ''}, ${order.commune ?? ''}`}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-base font-extrabold text-ink">
+                        {formatClp(order.totalClp)}
+                      </span>
+                      {order.payment && (
+                        <span className="inline-block rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                          {PAYMENT_STATUS_LABEL[order.payment.status]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-        {/* Historial de órdenes */}
-        <section className="space-y-4 lg:col-span-7">
-          <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
-            <Package className="h-5 w-5 text-sage-600" />
-            Historial de Pedidos
-          </h2>
-          {orders.length === 0 ? (
-            <div className="rounded-3xl border border-sage-200 bg-white p-6 text-xs text-ink/65">
-              Todavía no registras pedidos con esta cuenta.
-            </div>
-          ) : (
-            orders.map((order) => (
-              <div
-                key={order.id}
-                className="rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div className="rounded-2xl bg-oat px-3.5 py-2.5 text-xs text-ink/80">
+                    {order.items
+                      .map((i) => `${i.quantity}x ${i.productName} (${formatWeight(i.weightKg)})`)
+                      .join(' · ')}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <Link
                       to={`/checkout/confirmation/${order.orderNumber}`}
-                      className="text-sm font-extrabold text-sage-600 hover:underline"
+                      className="text-xs font-bold text-ink/70 hover:text-sage-600 hover:underline"
                     >
-                      {order.orderNumber}
+                      Ver comprobante y detalle
                     </Link>
-                    <p className="text-xs text-ink/60">
-                      Entrega programada: {order.scheduledDeliveryDate} ({order.deliveryTimeWindow})
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="block text-sm font-extrabold text-ink">
-                      {formatClp(order.totalClp)}
-                    </span>
-                    <span className="inline-block rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-bold text-ink">
-                      {ORDER_STATUS_LABEL[order.orderStatus]}
-                      {order.payment ? ` · ${PAYMENT_STATUS_LABEL[order.payment.status]}` : ''}
-                    </span>
+                    <Link
+                      to={`/seguimiento/${order.orderNumber}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"
+                    >
+                      <Truck className="h-3.5 w-3.5" />
+                      Seguimiento en vivo →
+                    </Link>
                   </div>
                 </div>
+              ))
+            )}
+          </section>
+
+          <section className="space-y-4 lg:col-span-5">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
+              <RefreshCw className="h-5 w-5 text-terracotta-500" />
+              Mis Suscripciones Mensuales
+            </h2>
+            {subscriptions.length === 0 ? (
+              <div className="rounded-3xl border border-sage-200 bg-white p-6 text-xs text-ink/65">
+                Aún no tienes suscripciones activas. Activa la opción "Suscripción mensual" al agregar un producto al carrito.
               </div>
-            ))
-          )}
-        </section>
-      </div>
+            ) : (
+              subscriptions.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-ink">{sub.productName}</h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        sub.active
+                          ? 'bg-sage-100 text-sage-700'
+                          : 'bg-gray-100 text-gray-600'
+                      }`}
+                    >
+                      {sub.active ? 'Activa' : 'Pausada'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink/65">
+                    {formatWeight(sub.weightKg)} · {formatClp(sub.subscriptionPriceClp)} (-
+                    {sub.discountPercent}%) · Próximo ciclo: {sub.nextBillingDate}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <select
+                      value={sub.preferredDeliveryDay}
+                      onChange={(e) =>
+                        void updateSubscription(sub.id, {
+                          preferredDeliveryDay: e.target.value as DeliveryDay,
+                        })
+                      }
+                      className="rounded-xl border border-sage-200 bg-oat px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="MONDAY">Día preferido: Lunes</option>
+                      <option value="WEDNESDAY">Día preferido: Miércoles</option>
+                      <option value="FRIDAY">Día preferido: Viernes</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => void updateSubscription(sub.id, { active: !sub.active })}
+                      className="rounded-xl border border-sage-200 px-3 py-1.5 text-xs font-bold text-ink hover:bg-oat"
+                    >
+                      {sub.active ? 'Pausar' : 'Reactivar'}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: Datos Personales y Dirección */}
+      {tab === 'profile' && (
+        <form
+          onSubmit={handleSaveProfile}
+          className="mt-6 max-w-xl space-y-4 rounded-3xl border border-sage-200 bg-white p-6 shadow-xs"
+        >
+          <h2 className="text-base font-extrabold text-ink">Datos Personales y Dirección de Entrega</h2>
+          <div>
+            <label className="block text-xs font-bold text-ink/75">Nombre completo</label>
+            <input
+              required
+              type="text"
+              maxLength={150}
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-ink/75">Correo electrónico</label>
+            <input
+              readOnly
+              type="email"
+              value={user.email}
+              className="mt-1 w-full cursor-not-allowed rounded-xl border border-sage-200 bg-sand/70 px-3.5 py-2.5 text-sm text-ink/60"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-ink/75">WhatsApp (+569XXXXXXXX)</label>
+            <input
+              required
+              type="tel"
+              value={phoneWhatsapp}
+              onChange={(e) => setPhoneWhatsapp(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-bold text-ink/75">Comuna</label>
+              <select
+                value={commune}
+                onChange={(e) => setCommune(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
+              >
+                {RM_COMMUNES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-ink/75">Dirección habitual</label>
+              <input
+                type="text"
+                maxLength={255}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Calle, número y depto"
+                className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingProfile}
+            className="rounded-2xl bg-sage-500 px-6 py-3 text-xs font-extrabold text-white transition hover:bg-sage-600 disabled:opacity-60"
+          >
+            {savingProfile ? 'Guardando...' : 'Guardar mis datos'}
+          </button>
+        </form>
+      )}
+
+      {/* TAB 3: Cambio de Contraseña */}
+      {tab === 'security' && (
+        <form
+          onSubmit={handleChangePassword}
+          className="mt-6 max-w-lg space-y-4 rounded-3xl border border-sage-200 bg-white p-6 shadow-xs"
+        >
+          <h2 className="text-base font-extrabold text-ink">Cambiar Contraseña de Acceso</h2>
+
+          <div>
+            <label className="block text-xs font-bold text-ink/75">Contraseña actual</label>
+            <input
+              required
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-ink/75">Nueva contraseña</label>
+            <input
+              required
+              minLength={10}
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-ink/60">
+              Mínimo 10 caracteres, incluyendo mayúscula, minúscula, número y símbolo.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-ink/75">Confirmar nueva contraseña</label>
+            <input
+              required
+              minLength={10}
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingPassword}
+            className="rounded-2xl bg-sage-500 px-6 py-3 text-xs font-extrabold text-white transition hover:bg-sage-600 disabled:opacity-60"
+          >
+            {savingPassword ? 'Actualizando...' : 'Actualizar contraseña'}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

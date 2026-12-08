@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   CreditCard,
   Landmark,
@@ -45,6 +45,7 @@ export function CheckoutPage() {
   const items = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clearCart);
   const user = useAuthStore((s) => s.user);
+  const authInitialized = useAuthStore((s) => s.initialized);
 
   const [customerName, setCustomerName] = useState(user?.fullName ?? '');
   const [customerEmail, setCustomerEmail] = useState(user?.email ?? '');
@@ -74,6 +75,18 @@ export function CheckoutPage() {
   const totals = computeCartTotals(items, isStorePickup);
 
   const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+
+  if (!authInitialized) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center text-sm text-ink/60">
+        Verificando sesión...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login?redirect=/checkout" replace />;
+  }
 
   if (isAdminRole) {
     return (

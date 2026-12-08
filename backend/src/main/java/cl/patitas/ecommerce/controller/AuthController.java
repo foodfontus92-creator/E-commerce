@@ -61,6 +61,22 @@ public class AuthController {
         return ResponseEntity.ok(authService.getProfile(currentUser.getId()));
     }
 
+    @PatchMapping("/profile")
+    public ResponseEntity<UserProfileResponse> updateProfile(
+        @AuthenticationPrincipal SecurityUser currentUser,
+        @Valid @RequestBody UpdateProfileRequest request
+    ) {
+        return ResponseEntity.ok(authService.updateProfile(currentUser.getId(), request));
+    }
+
+    @PatchMapping("/password")
+    public ResponseEntity<PasswordChangedResponse> changePassword(
+        @AuthenticationPrincipal SecurityUser currentUser,
+        @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        return ResponseEntity.ok(authService.changePassword(currentUser.getId(), request));
+    }
+
     private ResponseEntity<AuthSessionResponse> buildSessionResponse(HttpStatus status, IssuedSession issued) {
         return ResponseEntity.status(status)
             .header(HttpHeaders.SET_COOKIE, authCookieService.buildAccessCookie(issued.accessToken()).toString())
