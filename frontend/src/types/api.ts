@@ -1,4 +1,4 @@
-export type Role = 'ROLE_CUSTOMER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+export type Role = 'ROLE_CUSTOMER' | 'ROLE_OPERATOR' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
 export type PetType = 'DOG' | 'CAT';
 export type LifeStage = 'PUPPY' | 'ADULT' | 'SENIOR';
 export type FoodType = 'DRY' | 'WET' | 'BARF' | 'SNACKS';
@@ -68,6 +68,8 @@ export interface Product {
   brand: string;
   imageUrl: string;
   active: boolean;
+  categoryId: string | null;
+  categoryName: string | null;
   variants: ProductVariant[];
 }
 
@@ -130,6 +132,8 @@ export interface OrderResponse {
   deliveryTimeWindow: string;
   subtotalClp: number;
   shippingCostClp: number;
+  couponCode: string | null;
+  discountClp: number;
   totalClp: number;
   orderStatus: OrderStatus;
   deliveryStatus: DeliveryStatus;
@@ -175,6 +179,7 @@ export interface CreateOrderPayload {
   paymentMethod: PaymentMethod;
   walletProvider?: string;
   transferReceiptUrl?: string;
+  couponCode?: string;
   items: Array<{
     variantId: string;
     quantity: number;
@@ -461,4 +466,86 @@ export interface UpdateStoreSettingsPayload {
   heroTitle?: string;
   heroSubtitle?: string;
   heroImageUrl?: string;
+}
+
+export interface CategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  active: boolean;
+}
+
+export interface CategoryUpsertPayload {
+  name: string;
+  slug?: string;
+  description?: string;
+  active: boolean;
+}
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED_CLP';
+
+export interface CouponItem {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minOrderClp: number;
+  maxUses: number | null;
+  currentUses: number;
+  validFrom: string | null;
+  validUntil: string | null;
+  active: boolean;
+}
+
+export interface CouponUpsertPayload {
+  code: string;
+  description?: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minOrderClp: number;
+  maxUses?: number | null;
+  validUntil?: string | null;
+  active: boolean;
+}
+
+export interface ValidateCouponResponse {
+  valid: boolean;
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  discountClp: number;
+  minOrderClp: number;
+  message: string;
+}
+
+export interface StoreUserSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneWhatsapp: string;
+  role: Role;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface CreateStoreUserPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  phoneWhatsapp: string;
+  role: 'ROLE_OPERATOR' | 'ROLE_ADMIN';
+}
+
+export interface AuditLogItem {
+  id: number;
+  tenantId: number | null;
+  actorEmail: string | null;
+  action: string;
+  targetEntity: string | null;
+  targetId: string | null;
+  details: string | null;
+  ipAddress: string | null;
+  timestamp: string;
 }

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   DollarSign,
   Flame,
+  FolderTree,
   Lock,
   MessageCircle,
   Package,
@@ -15,9 +16,14 @@ import {
   Save,
   Settings,
   ShoppingBag,
+  Tag,
   Truck,
+  Users,
 } from 'lucide-react';
 import { AdminLayout } from '../components/AdminLayout';
+import { AdminCategoriesTab } from '../components/admin/AdminCategoriesTab';
+import { AdminCouponsTab } from '../components/admin/AdminCouponsTab';
+import { AdminUsersTab } from '../components/admin/AdminUsersTab';
 import { api, extractErrorMessage } from '../lib/api';
 import {
   DELIVERY_STATUS_LABEL,
@@ -31,6 +37,8 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
 import { AdminOrdersPanel } from './AdminOrdersPage';
 import type {
+  CategoryItem,
+  CouponItem,
   DispatchRouteResponse,
   FoodType,
   LifeStage,
@@ -40,10 +48,20 @@ import type {
   Product,
   ProductVariant,
   StoreSettings,
+  StoreUserSummary,
   UpdateStoreSettingsPayload,
 } from '../types/api';
 
-type AdminTab = 'overview' | 'orders' | 'routes' | 'catalog' | 'offers' | 'settings';
+type AdminTab =
+  | 'overview'
+  | 'orders'
+  | 'routes'
+  | 'catalog'
+  | 'categories'
+  | 'offers'
+  | 'coupons'
+  | 'users'
+  | 'settings';
 
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -64,9 +82,13 @@ export function AdminPage() {
   const [routes, setRoutes] = useState<DispatchRouteResponse | null>(null);
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [coupons, setCoupons] = useState<CouponItem[]>([]);
+  const [storeUsers, setStoreUsers] = useState<StoreUserSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState<boolean>(true);
+  const isOperator = user?.role === 'ROLE_OPERATOR';
 
   // Nuevo producto rápido
   const [newName, setNewName] = useState('');
@@ -80,6 +102,7 @@ export function AdminPage() {
   const [newWeight, setNewWeight] = useState('3.0');
   const [newStock, setNewStock] = useState('15');
   const [newDiscount, setNewDiscount] = useState('10');
+  const [newCategoryId, setNewCategoryId] = useState('');
 
   // Agregar variante a producto existente
   const [variantTargetProductId, setVariantTargetProductId] = useState<string>('');
@@ -109,15 +132,33 @@ export function AdminPage() {
   const loadAll = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [routesRes, ordersRes, prodRes, settingsRes] = await Promise.all([
-        api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
-        api.get<OrderResponse[]>('/admin/orders'),
-        api.get<Product[]>('/admin/products'),
-        api.get<StoreSettings>('/admin/store-settings'),
-      ]);
+      if (isOperator) {
+        const [routesRes, ordersRes] = await Promise.all([
+          api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
+          api.get<OrderResponse[]>('/admin/orders'),
+        ]);
+        setRoutes(routesRes.data);
+        setOrders(ordersRes.data);
+        setError(null);
+        return;
+      }
+
+      const [routesRes, ordersRes, prodRes, catRes, couponRes, usersRes, settingsRes] =
+        await Promise.all([
+          api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
+          api.get<OrderResponse[]>('/admin/orders'),
+          api.get<Product[]>('/admin/products'),
+          api.get<CategoryItem[]>('/admin/categories'),
+          api.get<CouponItem[]>('/admin/coupons'),
+          api.get<StoreUserSummary[]>('/admin/users'),
+          api.get<StoreSettings>('/admin/store-settings'),
+        ]);
       setRoutes(routesRes.data);
       setOrders(ordersRes.data);
       setProducts(prodRes.data);
+      setCategories(catRes.data);
+      setCoupons(couponRes.data);
+      setStoreUsers(usersRes.data);
 
       const drafts: Record<string, VariantDraft> = {};
       for (const p of prodRes.data) {
@@ -154,14 +195,24 @@ export function AdminPage() {
     } finally {
       setLoadingData(false);
     }
-  }, [variantTargetProductId]);
+  }, [isOperator, variantTargetProductId]);
 
   useEffect(() => {
-    document.title = storeName ? `${storeName} · Panel Admin` : 'Panel de Administración';
+    document.title = storeName ? `${storeName} · Panel de Tienda` : 'Panel de Administración';
   }, [storeName]);
 
   useEffect(() => {
-    if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
+    if (isOperator && tab !== 'orders' && tab !== 'routes') {
+      setTab('orders');
+    }
+  }, [isOperator, tab]);
+
+  useEffect(() => {
+    if (
+      initialized &&
+      (user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') &&
+      allowClientAdmin
+    ) {
       void loadAll();
     }
   }, [initialized, user?.role, allowClientAdmin, loadAll]);
@@ -206,7 +257,7 @@ export function AdminPage() {
     return <Navigate to="/superadmin" replace />;
   }
 
-  if (user.role !== 'ROLE_ADMIN') {
+  if (user.role !== 'ROLE_ADMIN' && user.role !== 'ROLE_OPERATOR') {
     return <Navigate to="/account" replace />;
   }
 
@@ -298,6 +349,7 @@ export function AdminPage() {
           newImageUrl.trim() ||
           'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=800&q=80',
         active: true,
+        categoryId: newCategoryId || undefined,
         variants: [
           {
             weightKg: Number(newWeight),
@@ -312,6 +364,7 @@ export function AdminPage() {
       setNewBrand('');
       setNewDescription('');
       setNewImageUrl('');
+      setNewCategoryId('');
       notify('Producto creado en el catálogo.');
       await loadAll();
     } catch (err) {
@@ -391,14 +444,22 @@ export function AdminPage() {
     }
   };
 
-  const tabs: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> = [
-    { id: 'overview', label: 'Resumen', icon: BarChart3 },
-    { id: 'orders', label: 'Pedidos y Reparto', icon: ClipboardList },
-    { id: 'routes', label: 'Hoja de Ruta', icon: Truck },
-    { id: 'catalog', label: 'Catálogo y Variantes', icon: Package },
-    { id: 'offers', label: 'Ofertas y Descuentos', icon: Flame },
-    { id: 'settings', label: 'Datos de la Tienda', icon: Settings },
-  ];
+  const tabs: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> = isOperator
+    ? [
+        { id: 'orders', label: 'Pedidos y Reparto', icon: ClipboardList },
+        { id: 'routes', label: 'Hoja de Ruta', icon: Truck },
+      ]
+    : [
+        { id: 'overview', label: 'Resumen', icon: BarChart3 },
+        { id: 'orders', label: 'Pedidos y Reparto', icon: ClipboardList },
+        { id: 'routes', label: 'Hoja de Ruta', icon: Truck },
+        { id: 'catalog', label: 'Catálogo', icon: Package },
+        { id: 'categories', label: 'Categorías', icon: FolderTree },
+        { id: 'offers', label: 'Ofertas', icon: Flame },
+        { id: 'coupons', label: 'Cupones', icon: Tag },
+        { id: 'users', label: 'Usuarios', icon: Users },
+        { id: 'settings', label: 'Tienda', icon: Settings },
+      ];
 
   return (
     <AdminLayout>
@@ -406,10 +467,12 @@ export function AdminPage() {
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Gestión Integral de la Tienda
+            {isOperator ? 'Panel Operativo de Reparto' : 'Gestión Integral de la Tienda'}
           </h1>
           <p className="text-xs text-slate-500">
-            Controla ingresos, catálogo por volumen, ofertas, despachos a repartidor y apariencia de tu tienda.
+            {isOperator
+              ? 'Prepara pedidos, asigna repartidores y gestiona hojas de ruta diarias.'
+              : 'Controla ingresos, catálogo, categorías, cupones, equipo, despachos y apariencia.'}
           </p>
         </div>
 
@@ -543,6 +606,12 @@ export function AdminPage() {
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
+                          <Link
+                            to={`/boleta/${o.orderNumber}`}
+                            className="rounded-lg border border-slate-200 px-2.5 py-0.5 font-bold text-slate-600 hover:bg-slate-50"
+                          >
+                            Boleta
+                          </Link>
                           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-bold text-slate-700">
                             {DELIVERY_STATUS_LABEL[o.deliveryStatus ?? 'PENDING']}
                           </span>
@@ -563,6 +632,7 @@ export function AdminPage() {
             <div className="mt-6">
               <AdminOrdersPanel
                 orders={orders}
+                isOperator={isOperator}
                 onApproveTransfer={handleApproveTransfer}
                 onRejectTransfer={handleRejectTransfer}
                 onStatusChange={handleStatusChange}
@@ -725,6 +795,22 @@ export function AdminPage() {
                     onChange={(e) => setNewImageUrl(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                   />
+                  {categories.length > 0 && (
+                    <select
+                      value={newCategoryId}
+                      onChange={(e) => setNewCategoryId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
+                    >
+                      <option value="">Sin categoría asignada</option>
+                      {categories
+                        .filter((c) => c.active)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Categoría: {c.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                   <div className="grid grid-cols-3 gap-2">
                     <select
                       value={newPetType}
@@ -1058,7 +1144,36 @@ export function AdminPage() {
           )}
 
           {/* TAB 6: DATOS Y CONTACTO DE LA TIENDA */}
-          {tab === 'settings' && (
+          {!isOperator && tab === 'categories' && (
+            <AdminCategoriesTab
+              categories={categories}
+              onReload={loadAll}
+              onError={setError}
+              onNotify={notify}
+            />
+          )}
+
+          {!isOperator && tab === 'coupons' && (
+            <AdminCouponsTab
+              coupons={coupons}
+              onReload={loadAll}
+              onError={setError}
+              onNotify={notify}
+            />
+          )}
+
+          {!isOperator && tab === 'users' && (
+            <AdminUsersTab
+              users={storeUsers}
+              currentUserId={user.id}
+              onReload={loadAll}
+              onError={setError}
+              onNotify={notify}
+            />
+          )}
+
+          {/* TAB: DATOS Y CONTACTO DE LA TIENDA */}
+          {!isOperator && tab === 'settings' && (
             <form
               onSubmit={handleSaveSettings}
               className="mt-6 max-w-3xl space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs"

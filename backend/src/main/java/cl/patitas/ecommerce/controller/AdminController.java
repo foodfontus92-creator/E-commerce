@@ -1,18 +1,16 @@
 package cl.patitas.ecommerce.controller;
 
-import cl.patitas.ecommerce.dto.AdminDtos.DispatchRouteResponse;
-import cl.patitas.ecommerce.dto.AdminDtos.StoreSettingsResponse;
-import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderDeliveryRequest;
-import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderStatusRequest;
-import cl.patitas.ecommerce.dto.AdminDtos.UpdateStoreSettingsRequest;
+import cl.patitas.ecommerce.dto.AdminDtos.*;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
+import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.service.AdminDispatchService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -21,7 +19,6 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasRole('ADMIN')")
 public class AdminController {
 
     private final AdminDispatchService adminDispatchService;
@@ -76,8 +73,10 @@ public class AdminController {
         return ResponseEntity.ok(adminDispatchService.updateVariant(variantId, request));
     }
 
+    // --- Pedidos y Reparto (Accesible por Admin y Operador) ---
+
     @GetMapping("/orders")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<List<OrderResponse>> listAllOrders() {
         return ResponseEntity.ok(adminDispatchService.listAllOrders());
     }
@@ -92,7 +91,7 @@ public class AdminController {
     }
 
     @PatchMapping("/orders/{id}/delivery")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<OrderResponse> updateOrderDelivery(
         @PathVariable UUID id,
         @Valid @RequestBody UpdateOrderDeliveryRequest request
@@ -113,13 +112,99 @@ public class AdminController {
     }
 
     @GetMapping("/dispatch-routes")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<DispatchRouteResponse> getDispatchRoutes(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
     ) {
         return ResponseEntity.ok(adminDispatchService.generateDispatchRoutes(from, to));
     }
+
+    // --- Categorías ---
+
+    @GetMapping("/categories")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CategoryResponse>> listCategories() {
+        return ResponseEntity.ok(adminDispatchService.listCategories());
+    }
+
+    @PostMapping("/categories")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CategoryResponse> createCategory(@Valid @RequestBody CategoryUpsertRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminDispatchService.createCategory(request));
+    }
+
+    @PutMapping("/categories/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CategoryResponse> updateCategory(
+        @PathVariable UUID id,
+        @Valid @RequestBody CategoryUpsertRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateCategory(id, request));
+    }
+
+    @DeleteMapping("/categories/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteCategory(@PathVariable UUID id) {
+        adminDispatchService.deleteCategory(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // --- Cupones Promocionales ---
+
+    @GetMapping("/coupons")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CouponResponse>> listCoupons() {
+        return ResponseEntity.ok(adminDispatchService.listCoupons());
+    }
+
+    @PostMapping("/coupons")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CouponResponse> createCoupon(@Valid @RequestBody CouponUpsertRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminDispatchService.createCoupon(request));
+    }
+
+    @PutMapping("/coupons/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CouponResponse> updateCoupon(
+        @PathVariable UUID id,
+        @Valid @RequestBody CouponUpsertRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateCoupon(id, request));
+    }
+
+    @DeleteMapping("/coupons/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteCoupon(@PathVariable UUID id) {
+        adminDispatchService.deleteCoupon(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // --- Usuarios de la Tienda ---
+
+    @GetMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<StoreUserResponse>> listStoreUsers() {
+        return ResponseEntity.ok(adminDispatchService.listStoreUsers());
+    }
+
+    @PostMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreUserResponse> createStoreUser(@Valid @RequestBody CreateStoreUserRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminDispatchService.createStoreUser(request));
+    }
+
+    @PatchMapping("/users/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreUserResponse> updateStoreUserStatus(
+        @PathVariable UUID id,
+        @Valid @RequestBody UpdateStoreUserStatusRequest request,
+        @AuthenticationPrincipal SecurityUser currentUser
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateStoreUserStatus(id, request.enabled(), currentUser));
+    }
+
+    // --- Configuración de Tienda ---
 
     @GetMapping("/store-settings")
     @PreAuthorize("hasRole('ADMIN')")

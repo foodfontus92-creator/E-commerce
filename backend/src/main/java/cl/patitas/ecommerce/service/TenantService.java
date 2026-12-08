@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -324,6 +325,7 @@ public class TenantService {
             .orElseThrow(() -> new ResourceNotFoundException("La tienda no tiene un administrador principal registrado."));
 
         primaryAdmin.setPasswordHash(passwordEncoder.encode(newPassword));
+        primaryAdmin.setPasswordChangedAt(OffsetDateTime.now(clock));
         userRepository.save(primaryAdmin);
 
         return new AdminPasswordResetResponse(

@@ -6,6 +6,7 @@ import {
   LogOut,
   MapPin,
   Package,
+  Printer,
   RefreshCw,
   ShoppingBag,
   Truck,
@@ -87,7 +88,7 @@ export function AccountPage() {
     return <Navigate to="/login" replace />;
   }
 
-  if (user.role === 'ROLE_ADMIN') {
+  if (user.role === 'ROLE_ADMIN' || user.role === 'ROLE_OPERATOR') {
     return <Navigate to="/admin" replace />;
   }
 
@@ -305,6 +306,12 @@ export function AccountPage() {
                       <span className="block text-base font-extrabold text-ink">
                         {formatClp(order.totalClp)}
                       </span>
+                      {order.discountClp > 0 && (
+                        <span className="block text-[11px] font-bold text-emerald-700">
+                          Desc. -{formatClp(order.discountClp)}
+                          {order.couponCode ? ` (${order.couponCode})` : ''}
+                        </span>
+                      )}
                       {order.payment && (
                         <span className="inline-block rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-bold text-ink">
                           {PAYMENT_STATUS_LABEL[order.payment.status]}
@@ -320,12 +327,21 @@ export function AccountPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <Link
-                      to={`/checkout/confirmation/${order.orderNumber}`}
-                      className="text-xs font-bold text-ink/70 hover:text-sage-600 hover:underline"
-                    >
-                      Ver comprobante y detalle
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Link
+                        to={`/checkout/confirmation/${order.orderNumber}`}
+                        className="text-xs font-bold text-ink/70 hover:text-sage-600 hover:underline"
+                      >
+                        Ver comprobante y detalle
+                      </Link>
+                      <Link
+                        to={`/boleta/${order.orderNumber}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sage-200 bg-oat px-2.5 py-1 text-xs font-bold text-ink hover:border-sage-400"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-sage-600" />
+                        Boleta
+                      </Link>
+                    </div>
                     <Link
                       to={`/seguimiento/${order.orderNumber}`}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"

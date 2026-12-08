@@ -46,7 +46,7 @@ public class OrderOwnershipGuard {
             throw new AccessDeniedException("El pedido pertenece a otra tienda.");
         }
 
-        if (currentUser != null && currentUser.getRole() == Role.ROLE_ADMIN) {
+        if (currentUser != null && (currentUser.getRole() == Role.ROLE_ADMIN || currentUser.getRole() == Role.ROLE_OPERATOR)) {
             if (!currentUser.getTenantId().equals(order.getTenantId())) {
                 throw new AccessDeniedException("No tienes permiso para acceder a pedidos de otra tienda.");
             }

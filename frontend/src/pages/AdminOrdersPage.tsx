@@ -5,6 +5,7 @@ import {
   Lock,
   MessageCircle,
   PackageCheck,
+  Printer,
   Save,
   Truck,
   UserCheck,
@@ -40,6 +41,7 @@ interface DriverDraft {
 
 interface AdminOrdersPanelProps {
   orders: OrderResponse[];
+  isOperator?: boolean;
   onApproveTransfer: (orderId: string) => Promise<void>;
   onRejectTransfer: (orderId: string) => Promise<void>;
   onStatusChange: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
@@ -56,6 +58,7 @@ const NEXT_DELIVERY_STATUS: Partial<Record<DeliveryStatus, DeliveryStatus>> = {
 
 export function AdminOrdersPanel({
   orders,
+  isOperator = false,
   onApproveTransfer,
   onRejectTransfer,
   onStatusChange,
@@ -137,6 +140,11 @@ export function AdminOrdersPanel({
         const awaitingTransfer =
           order.payment?.paymentMethod === 'BANK_TRANSFER' &&
           order.payment?.status === 'AWAITING_VERIFICATION';
+        const cancellationLocked =
+          order.payment?.status === 'APPROVED' ||
+          order.orderStatus === 'PREPARING' ||
+          order.orderStatus === 'OUT_FOR_DELIVERY' ||
+          order.orderStatus === 'DELIVERED';
         const nextStatus = NEXT_DELIVERY_STATUS[draft.deliveryStatus];
         const previewOrder: OrderResponse = {
           ...order,
@@ -196,7 +204,15 @@ export function AdminOrdersPanel({
                   {formatClp(order.totalClp)}
                 </span>
 
-                {awaitingTransfer && (
+                <Link
+                  to={`/boleta/${order.orderNumber}`}
+                  className="inline-flex items-center gap-1 rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold text-ink hover:border-sage-400"
+                >
+                  <Printer className="h-3.5 w-3.5 text-sage-600" />
+                  Boleta
+                </Link>
+
+                {!isOperator && awaitingTransfer && (
                   <>
                     <button
                       type="button"
@@ -217,17 +233,25 @@ export function AdminOrdersPanel({
                   </>
                 )}
 
-                <select
-                  value={order.orderStatus}
-                  onChange={(e) => void onStatusChange(order.id, e.target.value as OrderStatus)}
-                  className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold"
-                >
-                  {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
-                    <option key={val} value={val}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                {!isOperator && (
+                  <select
+                    value={order.orderStatus}
+                    onChange={(e) => void onStatusChange(order.id, e.target.value as OrderStatus)}
+                    className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold"
+                  >
+                    {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
+                      <option
+                        key={val}
+                        value={val}
+                        disabled={val === 'CANCELLED' && cancellationLocked}
+                      >
+                        {val === 'CANCELLED' && cancellationLocked
+                          ? `${label} (Bloqueado)`
+                          : label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
@@ -377,7 +401,11 @@ export function AdminOrdersPage() {
   }, []);
 
   useEffect(() => {
-    if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
+    if (
+      initialized &&
+      (user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') &&
+      allowClientAdmin
+    ) {
       void loadOrders();
     }
   }, [initialized, user?.role, allowClientAdmin, loadOrders]);
@@ -385,12 +413,12 @@ export function AdminOrdersPage() {
   if (!initialized) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-ink/60">
-        Verificando permisos de administrador...
+        Verificando permisos de tienda...
       </div>
     );
   }
 
-  if (!user || user.role !== 'ROLE_ADMIN') {
+  if (!user || (user.role !== 'ROLE_ADMIN' && user.role !== 'ROLE_OPERATOR')) {
     return <Navigate to="/login" replace />;
   }
 
@@ -460,6 +488,7 @@ export function AdminOrdersPage() {
       ) : (
         <AdminOrdersPanel
           orders={orders}
+          isOperator={user.role === 'ROLE_OPERATOR'}
           onApproveTransfer={async (orderId) => {
             await api.post(`/admin/orders/${orderId}/approve-transfer`);
             notify('Transferencia aprobada y stock descontado.');

@@ -3,6 +3,7 @@ package cl.patitas.ecommerce.config;
 import cl.patitas.ecommerce.security.JwtAuthenticationFilter;
 import cl.patitas.ecommerce.security.RateLimitingFilter;
 import cl.patitas.ecommerce.security.TenantResolverFilter;
+import cl.patitas.ecommerce.security.TenantSecurityFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +22,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -46,17 +48,20 @@ public class SecurityConfig {
             + "base-uri 'self'";
 
     private final TenantResolverFilter tenantResolverFilter;
+    private final TenantSecurityFilter tenantSecurityFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RateLimitingFilter rateLimitingFilter;
     private final List<String> allowedOrigins;
 
     public SecurityConfig(
         TenantResolverFilter tenantResolverFilter,
+        TenantSecurityFilter tenantSecurityFilter,
         JwtAuthenticationFilter jwtAuthenticationFilter,
         RateLimitingFilter rateLimitingFilter,
         @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOriginsCsv
     ) {
         this.tenantResolverFilter = tenantResolverFilter;
+        this.tenantSecurityFilter = tenantSecurityFilter;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.rateLimitingFilter = rateLimitingFilter;
         this.allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
@@ -77,6 +82,7 @@ public class SecurityConfig {
                 .frameOptions(frame -> frame.deny())
                 .contentTypeOptions(contentType -> {})
                 .httpStrictTransportSecurity(hsts -> hsts
+                    .requestMatcher(AnyRequestMatcher.INSTANCE)
                     .includeSubDomains(true)
                     .maxAgeInSeconds(31536000)
                 )
@@ -96,20 +102,25 @@ public class SecurityConfig {
                     "/api/v1/auth/logout"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/delivery-slots/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/storefront/config").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/platform/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/coupons/validate").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/orders").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/my-orders").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/track/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/orders/{orderNumber}").permitAll()
                 .requestMatchers("/api/v1/payments/**").permitAll()
                 .requestMatchers("/api/v1/superadmin/**").hasRole("SUPER_ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/v1/admin/orders", "/api/v1/admin/dispatch-routes").hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/orders/*/delivery").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/subscriptions/**", "/api/v1/auth/me", "/api/v1/auth/profile", "/api/v1/auth/password").authenticated()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterAfter(tenantSecurityFilter, JwtAuthenticationFilter.class)
             .addFilterBefore(rateLimitingFilter, JwtAuthenticationFilter.class)
             .addFilterBefore(tenantResolverFilter, RateLimitingFilter.class);
 

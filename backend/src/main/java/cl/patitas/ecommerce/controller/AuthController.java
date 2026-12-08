@@ -4,6 +4,7 @@ import cl.patitas.ecommerce.dto.AuthDtos.*;
 import cl.patitas.ecommerce.security.AuthCookieService;
 import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.service.AuthService;
+import cl.patitas.ecommerce.service.AuthService.IssuedPasswordChange;
 import cl.patitas.ecommerce.service.AuthService.IssuedSession;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -74,7 +75,11 @@ public class AuthController {
         @AuthenticationPrincipal SecurityUser currentUser,
         @Valid @RequestBody ChangePasswordRequest request
     ) {
-        return ResponseEntity.ok(authService.changePassword(currentUser.getId(), request));
+        IssuedPasswordChange result = authService.changePasswordWithSession(currentUser.getId(), request);
+        return ResponseEntity.ok()
+            .header(HttpHeaders.SET_COOKIE, authCookieService.buildAccessCookie(result.session().accessToken()).toString())
+            .header(HttpHeaders.SET_COOKIE, authCookieService.buildRefreshCookie(result.session().refreshToken()).toString())
+            .body(result.response());
     }
 
     private ResponseEntity<AuthSessionResponse> buildSessionResponse(HttpStatus status, IssuedSession issued) {

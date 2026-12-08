@@ -38,8 +38,11 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductVariantRepository variantRepository;
     private final UserRepository userRepository;
+    private final CouponRepository couponRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final DeliverySlotService deliverySlotService;
+    private final CouponService couponService;
+    private final AuditLogService auditLogService;
     private final DeliveryProperties deliveryProperties;
     private final StoreProperties storeProperties;
     private final OrderOwnershipGuard orderOwnershipGuard;
@@ -51,8 +54,11 @@ public class OrderService {
         OrderRepository orderRepository,
         ProductVariantRepository variantRepository,
         UserRepository userRepository,
+        CouponRepository couponRepository,
         SubscriptionRepository subscriptionRepository,
         DeliverySlotService deliverySlotService,
+        CouponService couponService,
+        AuditLogService auditLogService,
         DeliveryProperties deliveryProperties,
         StoreProperties storeProperties,
         OrderOwnershipGuard orderOwnershipGuard,
@@ -63,8 +69,11 @@ public class OrderService {
         this.orderRepository = orderRepository;
         this.variantRepository = variantRepository;
         this.userRepository = userRepository;
+        this.couponRepository = couponRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.deliverySlotService = deliverySlotService;
+        this.couponService = couponService;
+        this.auditLogService = auditLogService;
         this.deliveryProperties = deliveryProperties;
         this.storeProperties = storeProperties;
         this.orderOwnershipGuard = orderOwnershipGuard;
@@ -78,8 +87,10 @@ public class OrderService {
         if (currentUser == null) {
             throw new BadCredentialsException("Debes iniciar sesión para realizar una compra.");
         }
-        if (currentUser.getRole() == Role.ROLE_ADMIN || currentUser.getRole() == Role.ROLE_SUPER_ADMIN) {
-            throw new AccessDeniedException("Las cuentas administrativas no pueden realizar compras.");
+        if (currentUser.getRole() == Role.ROLE_ADMIN
+            || currentUser.getRole() == Role.ROLE_OPERATOR
+            || currentUser.getRole() == Role.ROLE_SUPER_ADMIN) {
+            throw new AccessDeniedException("Las cuentas administrativas u operativas no pueden realizar compras.");
         }
 
         Long tenantId = TenantContext.requireTenantId();
@@ -94,9 +105,11 @@ public class OrderService {
             }
         }
 
-        User user = currentUser != null
-            ? userRepository.findByIdAndTenantId(currentUser.getId(), tenantId).orElse(null)
-            : null;
+        User user = userRepository.findByIdAndTenantId(currentUser.getId(), tenantId)
+            .orElseThrow(() -> new BadCredentialsException("Tu cuenta no pertenece a esta tienda."));
+        if (!user.isEnabled()) {
+            throw new BadCredentialsException("Tu cuenta se encuentra deshabilitada.");
+        }
 
         Order order = new Order();
         order.setTenantId(tenantId);
@@ -107,12 +120,6 @@ public class OrderService {
         order.setCustomerWhatsapp(request.customerWhatsapp().trim());
         order.setDeliveryType(request.deliveryType());
         order.setScheduledDeliveryDate(request.scheduledDeliveryDate());
-
-        String guestToken = null;
-        if (user == null) {
-            guestToken = orderOwnershipGuard.generateGuestToken();
-            order.setGuestAccessTokenHash(orderOwnershipGuard.sha256Hex(guestToken));
-        }
 
         if (request.deliveryType() == DeliveryType.STORE_PICKUP) {
             order.setShippingAddress(storeProperties.pickupAddress());
@@ -129,11 +136,8 @@ public class OrderService {
             || request.paymentMethod() == PaymentMethod.POS_ON_DELIVERY;
 
         for (OrderItemRequest itemReq : request.items()) {
-            ProductVariant variant = reserveStockImmediately
-                ? variantRepository.findByIdForUpdate(itemReq.variantId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()))
-                : variantRepository.findById(itemReq.variantId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()));
+            ProductVariant variant = variantRepository.findByIdForUpdate(itemReq.variantId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + itemReq.variantId()));
 
             if (!tenantId.equals(variant.getProduct().getTenantId())) {
                 throw new ResourceNotFoundException("Variante no encontrada en esta tienda: " + itemReq.variantId());
@@ -165,13 +169,28 @@ public class OrderService {
             subtotal = Math.addExact(subtotal, Math.multiplyExact(unitPrice, itemReq.quantity()));
         }
 
+        String appliedCouponCode = null;
+        int discountClp = 0;
+        if (!isBlank(request.couponCode())) {
+            String normalizedCode = couponService.normalizeCode(request.couponCode());
+            Coupon coupon = couponRepository.findByTenantIdAndCodeIgnoreCaseForUpdate(tenantId, normalizedCode)
+                .orElseThrow(() -> new BusinessValidationException("El código promocional no existe en esta tienda."));
+            discountClp = couponService.validateAndComputeDiscount(coupon, subtotal);
+            coupon.setCurrentUses(coupon.getCurrentUses() + 1);
+            couponRepository.save(coupon);
+            appliedCouponCode = coupon.getCode();
+        }
+
+        int discountedSubtotal = Math.max(0, subtotal - discountClp);
         int shippingCost = (request.deliveryType() == DeliveryType.STORE_PICKUP
-            || subtotal >= deliveryProperties.freeShippingThresholdClp())
+            || discountedSubtotal >= deliveryProperties.freeShippingThresholdClp())
             ? 0
             : deliveryProperties.shippingCostClp();
 
-        int total = Math.addExact(subtotal, shippingCost);
+        int total = Math.addExact(discountedSubtotal, shippingCost);
         order.setSubtotalClp(subtotal);
+        order.setCouponCode(appliedCouponCode);
+        order.setDiscountClp(discountClp);
         order.setShippingCostClp(shippingCost);
         order.setTotalClp(total);
 
@@ -205,11 +224,20 @@ public class OrderService {
         order.addPaymentTransaction(tx);
         Order saved = orderRepository.save(order);
 
-        if (reserveStockImmediately && user != null) {
+        if (reserveStockImmediately) {
             createSubscriptionsForOrder(saved, user);
         }
 
-        return new CreatedOrderResult(dtoMapper.toOrderResponse(saved), guestToken);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            user.getEmail(),
+            "ORDER_CREATED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Pedido creado total=" + total + " CLP" + (appliedCouponCode != null ? " cupón=" + appliedCouponCode : "")
+        );
+
+        return new CreatedOrderResult(dtoMapper.toOrderResponse(saved), null);
     }
 
     public void createSubscriptionsForOrder(Order order, User user) {

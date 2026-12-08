@@ -9,7 +9,9 @@ import { ProductDetailPage } from './pages/ProductDetailPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { WebpayReturnPage } from './pages/WebpayReturnPage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
+import { OrderReceiptPage } from './pages/OrderReceiptPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
+import { ContactPage } from './pages/ContactPage';
 import { AuthPage } from './pages/AuthPage';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
@@ -202,6 +204,7 @@ function AppShell() {
             <Route path="/" element={<HomePage mode="home" />} />
             <Route path="/catalogo" element={<HomePage mode="catalog" />} />
             <Route path="/ofertas" element={<HomePage mode="offers" />} />
+            <Route path="/contacto" element={<ContactPage />} />
             <Route path="/producto/:slug" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/checkout/webpay-return" element={<WebpayReturnPage />} />
@@ -209,6 +212,7 @@ function AppShell() {
               path="/checkout/confirmation/:orderNumber"
               element={<OrderConfirmationPage />}
             />
+            <Route path="/boleta/:orderNumber" element={<OrderReceiptPage />} />
             <Route path="/seguimiento/:orderNumber" element={<OrderTrackingPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/login" element={<AuthPage />} />

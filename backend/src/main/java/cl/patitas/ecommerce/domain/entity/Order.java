@@ -78,6 +78,12 @@ public class Order {
     @Column(name = "total_clp", nullable = false)
     private Integer totalClp;
 
+    @Column(name = "coupon_code", length = 40)
+    private String couponCode;
+
+    @Column(name = "discount_clp", nullable = false)
+    private Integer discountClp = 0;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "order_status", nullable = false, length = 30)
     private OrderStatus orderStatus = OrderStatus.CREATED;
@@ -118,6 +124,9 @@ public class Order {
     void ensureDeliveryDefaults() {
         if (deliveryStatus == null) {
             deliveryStatus = DeliveryStatus.PENDING;
+        }
+        if (discountClp == null) {
+            discountClp = 0;
         }
     }
 
@@ -180,6 +189,12 @@ public class Order {
 
     public Integer getTotalClp() { return totalClp; }
     public void setTotalClp(Integer totalClp) { this.totalClp = totalClp; }
+
+    public String getCouponCode() { return couponCode; }
+    public void setCouponCode(String couponCode) { this.couponCode = couponCode; }
+
+    public Integer getDiscountClp() { return discountClp; }
+    public void setDiscountClp(Integer discountClp) { this.discountClp = discountClp; }
 
     public OrderStatus getOrderStatus() { return orderStatus; }
     public void setOrderStatus(OrderStatus orderStatus) { this.orderStatus = orderStatus; }

@@ -53,6 +53,8 @@ class PaymentServiceWebpayTest {
     private OrderService orderService;
     @Mock
     private ReceiptStorageService receiptStorageService;
+    @Mock
+    private AuditLogService auditLogService;
 
     private OrderOwnershipGuard orderOwnershipGuard;
     private PaymentService paymentService;
@@ -84,6 +86,7 @@ class PaymentServiceWebpayTest {
             orderOwnershipGuard,
             new InputSanitizer(),
             receiptStorageService,
+            auditLogService,
             new DtoMapper(),
             clock
         );

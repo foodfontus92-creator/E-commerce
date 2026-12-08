@@ -48,13 +48,21 @@ export function AdminLayout({ children }: AdminLayoutProps) {
                 <span className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
                   {storeName}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                    user?.role === 'ROLE_OPERATOR'
+                      ? 'bg-sky-100 text-sky-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
                   <ShieldCheck className="h-3 w-3" />
-                  ADMIN TIENDA
+                  {user?.role === 'ROLE_OPERATOR' ? 'OPERADOR DESPACHO' : 'ADMIN TIENDA'}
                 </span>
               </div>
               <p className="hidden text-xs text-slate-500 sm:block">
-                Panel de Gestión Comercial, Catálogo, Ofertas y Despacho
+                {user?.role === 'ROLE_OPERATOR'
+                  ? 'Gestión Operativa de Pedidos, Reparto y Hojas de Ruta'
+                  : 'Panel de Gestión Comercial, Catálogo, Cupones y Despacho'}
               </p>
             </div>
           </div>

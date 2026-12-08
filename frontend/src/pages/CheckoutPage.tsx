@@ -11,7 +11,9 @@ import {
   AlertCircle,
   Lock,
   Store,
+  Tag,
   Truck,
+  X,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
@@ -28,6 +30,7 @@ import type {
   DeliveryType,
   OrderResponse,
   PaymentMethod,
+  ValidateCouponResponse,
   WebpayInitResponse,
 } from '../types/api';
 
@@ -64,6 +67,12 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Cupón promocional
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidateCouponResponse | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+
   useEffect(() => {
     api
       .get<BankDetailsResponse>('/payments/bank-details')
@@ -73,8 +82,16 @@ export function CheckoutPage() {
 
   const isStorePickup = deliveryType === 'STORE_PICKUP';
   const totals = computeCartTotals(items, isStorePickup);
+  const couponDiscountClp = appliedCoupon?.discountClp ?? 0;
+  const discountedSubtotalClp = Math.max(0, totals.subtotalClp - couponDiscountClp);
+  const effectiveShippingClp =
+    isStorePickup || discountedSubtotalClp >= 45000 ? 0 : totals.shippingCostClp;
+  const finalTotalClp = discountedSubtotalClp + effectiveShippingClp;
 
-  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  const isAdminRole =
+    user?.role === 'ROLE_ADMIN' ||
+    user?.role === 'ROLE_OPERATOR' ||
+    user?.role === 'ROLE_SUPER_ADMIN';
 
   if (!authInitialized) {
     return (
@@ -133,7 +150,7 @@ export function CheckoutPage() {
       `Titular: ${bankDetails.accountHolder}`,
       `RUT: ${bankDetails.accountRut}`,
       `Correo: ${bankDetails.accountEmail}`,
-      `Monto: ${formatClp(totals.totalClp)}`,
+      `Monto: ${formatClp(finalTotalClp)}`,
     ].join('\n');
     await navigator.clipboard.writeText(text);
     setCopiedBank(true);
@@ -154,6 +171,26 @@ export function CheckoutPage() {
     form.appendChild(input);
     document.body.appendChild(form);
     form.submit();
+  };
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setValidatingCoupon(true);
+    setCouponError(null);
+    try {
+      const { data } = await api.post<ValidateCouponResponse>('/coupons/validate', {
+        code,
+        subtotalClp: totals.subtotalClp,
+      });
+      setAppliedCoupon(data);
+      setCouponInput(data.code);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(extractErrorMessage(err, 'Cupón inválido o no aplicable.'));
+    } finally {
+      setValidatingCoupon(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -191,6 +228,7 @@ export function CheckoutPage() {
           paymentMethod === 'BANK_TRANSFER' && transferReceiptUrl.trim()
             ? transferReceiptUrl.trim()
             : undefined,
+        couponCode: appliedCoupon?.code || undefined,
         items: items.map((i) => ({
           variantId: i.variantId,
           quantity: i.quantity,
@@ -550,6 +588,55 @@ export function CheckoutPage() {
               })}
             </div>
 
+            {/* Cupón de descuento */}
+            <div className="mt-4 border-t border-sage-100 pt-4">
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink/75">
+                <Tag className="h-3.5 w-3.5 text-sage-600" />
+                ¿Tienes un código de descuento?
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="EJ: BIENVENIDA10"
+                  disabled={Boolean(appliedCoupon)}
+                  className="flex-1 rounded-xl border border-sage-200 bg-oat px-3 py-2 font-mono text-xs uppercase focus:border-sage-500 focus:outline-none disabled:opacity-60"
+                />
+                {appliedCoupon ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                      setCouponError(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Quitar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={validatingCoupon || !couponInput.trim()}
+                    onClick={() => void handleApplyCoupon()}
+                    className="rounded-xl bg-sage-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-sage-600 disabled:opacity-50"
+                  >
+                    {validatingCoupon ? '...' : 'Aplicar'}
+                  </button>
+                )}
+              </div>
+              {appliedCoupon && (
+                <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                  Cupón {appliedCoupon.code} aplicado: -{formatClp(appliedCoupon.discountClp)}
+                </p>
+              )}
+              {couponError && (
+                <p className="mt-1.5 text-[11px] font-semibold text-red-600">{couponError}</p>
+              )}
+            </div>
+
             <div className="mt-4 space-y-2 border-t border-sage-200 pt-4 text-sm">
               {totals.subscriptionSavingsClp > 0 && (
                 <div className="flex justify-between text-xs font-bold text-terracotta-600">
@@ -561,15 +648,21 @@ export function CheckoutPage() {
                 <span>Subtotal</span>
                 <span className="font-semibold">{formatClp(totals.subtotalClp)}</span>
               </div>
+              {couponDiscountClp > 0 && (
+                <div className="flex justify-between text-xs font-bold text-emerald-700">
+                  <span>Cupón ({appliedCoupon?.code})</span>
+                  <span>-{formatClp(couponDiscountClp)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-ink/75">
                 <span>Costo de envío</span>
                 <span className="font-semibold">
-                  {totals.shippingCostClp === 0 ? 'Gratis' : formatClp(totals.shippingCostClp)}
+                  {effectiveShippingClp === 0 ? 'Gratis' : formatClp(effectiveShippingClp)}
                 </span>
               </div>
               <div className="flex justify-between border-t border-sage-100 pt-3 text-lg font-extrabold text-ink">
                 <span>Total a pagar</span>
-                <span>{formatClp(totals.totalClp)}</span>
+                <span>{formatClp(finalTotalClp)}</span>
               </div>
             </div>
 
@@ -583,8 +676,8 @@ export function CheckoutPage() {
                 {submitting
                   ? 'Procesando pedido...'
                   : paymentMethod === 'WEBPAY_PLUS'
-                  ? `Pagar ${formatClp(totals.totalClp)} con Webpay Plus`
-                  : `Confirmar pedido (${formatClp(totals.totalClp)})`}
+                  ? `Pagar ${formatClp(finalTotalClp)} con Webpay Plus`
+                  : `Confirmar pedido (${formatClp(finalTotalClp)})`}
               </span>
             </button>
             <p className="mt-3 text-center text-[11px] text-ink/55">

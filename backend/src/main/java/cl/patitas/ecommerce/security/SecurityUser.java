@@ -6,6 +6,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +19,8 @@ public class SecurityUser implements UserDetails {
     private final String passwordHash;
     private final String fullName;
     private final Role role;
+    private final boolean enabled;
+    private final OffsetDateTime passwordChangedAt;
 
     public SecurityUser(User user) {
         this.id = user.getId();
@@ -26,6 +29,8 @@ public class SecurityUser implements UserDetails {
         this.passwordHash = user.getPasswordHash();
         this.fullName = user.getFullName();
         this.role = user.getRole();
+        this.enabled = user.isEnabled();
+        this.passwordChangedAt = user.getPasswordChangedAt();
     }
 
     public UUID getId() {
@@ -42,6 +47,10 @@ public class SecurityUser implements UserDetails {
 
     public Role getRole() {
         return role;
+    }
+
+    public OffsetDateTime getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 
     @Override
@@ -76,6 +85,6 @@ public class SecurityUser implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return enabled;
     }
 }

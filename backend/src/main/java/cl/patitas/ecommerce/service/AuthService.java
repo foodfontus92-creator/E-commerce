@@ -8,6 +8,7 @@ import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.UserRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.JwtService;
+import cl.patitas.ecommerce.security.RateLimitingFilter;
 import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.security.TenantContext;
 import io.jsonwebtoken.Claims;
@@ -15,10 +16,12 @@ import io.jsonwebtoken.JwtException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Service
@@ -30,12 +33,19 @@ public class AuthService {
         String refreshToken
     ) {}
 
+    public record IssuedPasswordChange(
+        PasswordChangedResponse response,
+        IssuedSession session
+    ) {}
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final InputSanitizer inputSanitizer;
     private final DtoMapper dtoMapper;
+    private final RateLimitingFilter rateLimitingFilter;
+    private final AuditLogService auditLogService;
 
     public AuthService(
         UserRepository userRepository,
@@ -43,7 +53,9 @@ public class AuthService {
         AuthenticationManager authenticationManager,
         JwtService jwtService,
         InputSanitizer inputSanitizer,
-        DtoMapper dtoMapper
+        DtoMapper dtoMapper,
+        RateLimitingFilter rateLimitingFilter,
+        AuditLogService auditLogService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -51,6 +63,8 @@ public class AuthService {
         this.jwtService = jwtService;
         this.inputSanitizer = inputSanitizer;
         this.dtoMapper = dtoMapper;
+        this.rateLimitingFilter = rateLimitingFilter;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional
@@ -68,23 +82,51 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setPhoneWhatsapp(request.phoneWhatsapp().trim());
         user.setRole(Role.ROLE_CUSTOMER);
+        user.setEnabled(true);
         user.setAddress(request.address() != null ? inputSanitizer.sanitizePlainText(request.address()) : null);
         user.setCommune(request.commune() != null ? inputSanitizer.sanitizePlainText(request.commune()) : null);
 
         User saved = userRepository.save(user);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            saved.getEmail(),
+            "USER_REGISTERED",
+            "USER",
+            saved.getId().toString(),
+            "Registro de nueva cuenta cliente"
+        );
         return issueSessionForUser(saved);
     }
 
     public IssuedSession login(LoginRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
         String normalizedEmail = request.email().trim().toLowerCase();
-        var auth = authenticationManager.authenticate(
-            new UsernamePasswordAuthenticationToken(normalizedEmail, request.password())
-        );
+        String clientIp = auditLogService.resolveCurrentIp();
 
-        SecurityUser securityUser = (SecurityUser) auth.getPrincipal();
-        User user = userRepository.findById(securityUser.getId())
-            .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado."));
-        return issueSessionForUser(user);
+        try {
+            var auth = authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(normalizedEmail, request.password())
+            );
+            rateLimitingFilter.resetAuthFailures(clientIp);
+            SecurityUser securityUser = (SecurityUser) auth.getPrincipal();
+            User user = userRepository.findById(securityUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado."));
+            return issueSessionForUser(user);
+        } catch (AuthenticationException ex) {
+            boolean lockedNow = rateLimitingFilter.recordAuthFailure(clientIp);
+            auditLogService.record(
+                tenantId,
+                normalizedEmail,
+                lockedNow ? "LOGIN_LOCKED" : "LOGIN_FAILED",
+                "AUTH",
+                normalizedEmail,
+                lockedNow
+                    ? "Bloqueo temporal de 15 minutos activado tras 10 intentos fallidos consecutivos."
+                    : "Intento de inicio de sesión fallido.",
+                clientIp
+            );
+            throw ex;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -110,6 +152,13 @@ public class AuthService {
                 : userRepository.findByTenantIdAndEmailIgnoreCase(activeTenantId, email))
                 .orElseThrow(() -> new BadCredentialsException("Usuario inválido."));
 
+            if (!user.isEnabled()) {
+                throw new BadCredentialsException("Tu cuenta se encuentra deshabilitada.");
+            }
+            if (jwtService.isIssuedBeforePasswordChange(claims, user.getPasswordChangedAt())) {
+                throw new BadCredentialsException("Tu sesión fue revocada tras un cambio de contraseña.");
+            }
+
             jwtService.revokeToken(refreshToken);
             return issueSessionForUser(user);
         } catch (JwtException ex) {
@@ -126,6 +175,12 @@ public class AuthService {
     public UserProfileResponse getProfile(UUID userId) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado."));
+        if (user.getRole() != Role.ROLE_SUPER_ADMIN) {
+            Long activeTenantId = TenantContext.requireTenantId();
+            if (!activeTenantId.equals(user.getTenantId())) {
+                throw new ResourceNotFoundException("Usuario no encontrado en esta tienda.");
+            }
+        }
         return dtoMapper.toUserProfile(user);
     }
 
@@ -152,6 +207,11 @@ public class AuthService {
 
     @Transactional
     public PasswordChangedResponse changePassword(UUID userId, ChangePasswordRequest request) {
+        return changePasswordWithSession(userId, request).response();
+    }
+
+    @Transactional
+    public IssuedPasswordChange changePasswordWithSession(UUID userId, ChangePasswordRequest request) {
         Long tenantId = TenantContext.requireTenantId();
         User user = userRepository.findByIdAndTenantId(userId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado en esta tienda."));
@@ -161,8 +221,23 @@ public class AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
-        return new PasswordChangedResponse("Tu contraseña ha sido actualizada correctamente.");
+        user.setPasswordChangedAt(OffsetDateTime.now());
+        User saved = userRepository.save(user);
+
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            saved.getEmail(),
+            "PASSWORD_CHANGED",
+            "USER",
+            saved.getId().toString(),
+            "Cambio de contraseña y revocación de sesiones previas"
+        );
+
+        IssuedSession rotated = issueSessionForUser(saved);
+        return new IssuedPasswordChange(
+            new PasswordChangedResponse("Tu contraseña ha sido actualizada y tus sesiones anteriores fueron cerradas."),
+            rotated
+        );
     }
 
     private IssuedSession issueSessionForUser(User user) {

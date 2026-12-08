@@ -1,6 +1,9 @@
 package cl.patitas.ecommerce.service;
 
 import cl.patitas.ecommerce.domain.entity.*;
+import cl.patitas.ecommerce.dto.AdminDtos.CategoryResponse;
+import cl.patitas.ecommerce.dto.AdminDtos.CouponResponse;
+import cl.patitas.ecommerce.dto.AdminDtos.StoreUserResponse;
 import cl.patitas.ecommerce.dto.AuthDtos.UserProfileResponse;
 import cl.patitas.ecommerce.dto.OrderDtos.*;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
@@ -31,6 +34,7 @@ public class DtoMapper {
             .map(this::toVariantResponse)
             .toList();
 
+        Category category = product.getCategory();
         return new ProductResponse(
             product.getId(),
             product.getName(),
@@ -42,6 +46,8 @@ public class DtoMapper {
             product.getBrand(),
             product.getImageUrl(),
             product.isActive(),
+            category != null ? category.getId() : null,
+            category != null ? category.getName() : null,
             variants
         );
     }
@@ -105,6 +111,8 @@ public class DtoMapper {
             order.getDeliveryTimeWindow(),
             order.getSubtotalClp(),
             order.getShippingCostClp(),
+            order.getCouponCode(),
+            order.getDiscountClp() != null ? order.getDiscountClp() : 0,
             order.getTotalClp(),
             order.getOrderStatus(),
             order.getDeliveryStatus(),
@@ -167,6 +175,44 @@ public class DtoMapper {
             sub.getPreferredDeliveryDay(),
             sub.getNextBillingDate(),
             sub.isActive()
+        );
+    }
+
+    public CategoryResponse toCategoryResponse(Category category) {
+        return new CategoryResponse(
+            category.getId(),
+            category.getName(),
+            category.getSlug(),
+            category.getDescription(),
+            category.isActive()
+        );
+    }
+
+    public CouponResponse toCouponResponse(Coupon coupon) {
+        return new CouponResponse(
+            coupon.getId(),
+            coupon.getCode(),
+            coupon.getDescription(),
+            coupon.getDiscountType(),
+            coupon.getDiscountValue(),
+            coupon.getMinOrderClp(),
+            coupon.getMaxUses(),
+            coupon.getCurrentUses(),
+            coupon.getValidFrom(),
+            coupon.getValidUntil(),
+            coupon.isActive()
+        );
+    }
+
+    public StoreUserResponse toStoreUserResponse(User user) {
+        return new StoreUserResponse(
+            user.getId(),
+            user.getFullName(),
+            user.getEmail(),
+            user.getPhoneWhatsapp(),
+            user.getRole(),
+            user.isEnabled(),
+            user.getCreatedAt()
         );
     }
 }

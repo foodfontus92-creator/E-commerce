@@ -27,6 +27,7 @@ app:
     enabled: true
     login-max-per-minute: 5
     register-max-per-minute: 5
+    password-max-per-minute: 5
     orders-max-per-minute: 10
   webpay:
     env: TEST

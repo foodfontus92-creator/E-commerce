@@ -9,6 +9,9 @@ import cl.patitas.ecommerce.domain.enums.FoodType;
 import cl.patitas.ecommerce.domain.enums.LifeStage;
 import cl.patitas.ecommerce.domain.enums.PetType;
 import cl.patitas.ecommerce.domain.enums.Role;
+import cl.patitas.ecommerce.repository.AuditLogRepository;
+import cl.patitas.ecommerce.repository.CategoryRepository;
+import cl.patitas.ecommerce.repository.CouponRepository;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.ProductVariantRepository;
@@ -80,14 +83,23 @@ class OrderAndAdminIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private RateLimitingFilter rateLimitingFilter;
+    @Autowired
+    private CategoryRepository categoryRepository;
+    @Autowired
+    private CouponRepository couponRepository;
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     private UUID variantId;
 
     @BeforeEach
     void setUpData() {
         rateLimitingFilter.clearBuckets();
+        auditLogRepository.deleteAll();
+        couponRepository.deleteAll();
         orderRepository.deleteAll();
         productRepository.deleteAll();
+        categoryRepository.deleteAll();
         userRepository.deleteAll();
 
         Tenant patitas = tenantRepository.findBySlugIgnoreCase("patitas").orElseGet(() -> {

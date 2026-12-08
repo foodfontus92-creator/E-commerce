@@ -50,6 +50,7 @@ public class PaymentService {
     private final OrderOwnershipGuard orderOwnershipGuard;
     private final InputSanitizer inputSanitizer;
     private final ReceiptStorageService receiptStorageService;
+    private final AuditLogService auditLogService;
     private final DtoMapper dtoMapper;
     private final Clock clock;
 
@@ -65,6 +66,7 @@ public class PaymentService {
         OrderOwnershipGuard orderOwnershipGuard,
         InputSanitizer inputSanitizer,
         ReceiptStorageService receiptStorageService,
+        AuditLogService auditLogService,
         DtoMapper dtoMapper,
         Clock clock
     ) {
@@ -79,6 +81,7 @@ public class PaymentService {
         this.orderOwnershipGuard = orderOwnershipGuard;
         this.inputSanitizer = inputSanitizer;
         this.receiptStorageService = receiptStorageService;
+        this.auditLogService = auditLogService;
         this.dtoMapper = dtoMapper;
         this.clock = clock;
     }
@@ -171,6 +174,14 @@ public class PaymentService {
             orderRepository.save(order);
             paymentTransactionRepository.save(tx);
             orderService.createSubscriptionsForOrder(order, order.getUser());
+            auditLogService.recordCurrentRequest(
+                order.getTenantId(),
+                order.getCustomerEmail(),
+                "PAYMENT_APPROVED",
+                "ORDER",
+                order.getOrderNumber(),
+                "Webpay autorizado por " + tx.getAmountClp() + " CLP"
+            );
 
             return new WebpayCommitResponse(
                 order.getId(),
@@ -199,6 +210,14 @@ public class PaymentService {
         order.setOrderStatus(OrderStatus.CANCELLED);
         paymentTransactionRepository.save(tx);
         orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            order.getTenantId(),
+            order.getCustomerEmail(),
+            "PAYMENT_REJECTED",
+            "ORDER",
+            order.getOrderNumber(),
+            "Webpay rechazado"
+        );
 
         return new WebpayCommitResponse(
             order.getId(),
@@ -397,6 +416,14 @@ public class PaymentService {
 
         paymentTransactionRepository.save(tx);
         Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            saved.getTenantId(),
+            saved.getCustomerEmail(),
+            request.approved() ? "PAYMENT_APPROVED" : "PAYMENT_REJECTED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Billetera digital (" + tx.getWalletProvider() + "): " + tx.getStatus()
+        );
         return dtoMapper.toOrderResponse(saved);
     }
 

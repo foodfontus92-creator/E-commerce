@@ -63,6 +63,9 @@ public final class OrderDtos {
         @Size(max = 500)
         String transferReceiptUrl,
 
+        @Size(max = 40)
+        String couponCode,
+
         @NotEmpty(message = "El carrito no puede estar vacío.")
         @Valid
         List<OrderItemRequest> items
@@ -109,6 +112,8 @@ public final class OrderDtos {
         String deliveryTimeWindow,
         Integer subtotalClp,
         Integer shippingCostClp,
+        String couponCode,
+        Integer discountClp,
         Integer totalClp,
         OrderStatus orderStatus,
         DeliveryStatus deliveryStatus,

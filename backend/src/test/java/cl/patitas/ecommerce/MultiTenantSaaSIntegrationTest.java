@@ -12,6 +12,9 @@ import cl.patitas.ecommerce.domain.enums.LifeStage;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PetType;
 import cl.patitas.ecommerce.domain.enums.Role;
+import cl.patitas.ecommerce.repository.AuditLogRepository;
+import cl.patitas.ecommerce.repository.CategoryRepository;
+import cl.patitas.ecommerce.repository.CouponRepository;
 import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.SubscriptionRepository;
@@ -83,15 +86,24 @@ class MultiTenantSaaSIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private RateLimitingFilter rateLimitingFilter;
+    @Autowired
+    private CategoryRepository categoryRepository;
+    @Autowired
+    private CouponRepository couponRepository;
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     private Long patitasId;
 
     @BeforeEach
     void setUp() {
         rateLimitingFilter.clearBuckets();
+        auditLogRepository.deleteAll();
+        couponRepository.deleteAll();
         subscriptionRepository.deleteAll();
         orderRepository.deleteAll();
         productRepository.deleteAll();
+        categoryRepository.deleteAll();
         userRepository.deleteAll();
         tenantPaymentRepository.deleteAll();
         tenantRepository.deleteAll();
@@ -527,11 +539,13 @@ class MultiTenantSaaSIntegrationTest {
             .andExpect(jsonPath("$.fullName").value("Camila Soto Pérez"))
             .andExpect(jsonPath("$.commune").value("Ñuñoa"));
 
-        mockMvc.perform(patch("/api/v1/auth/password")
+        MvcResult pwRes = mockMvc.perform(patch("/api/v1/auth/password")
                 .cookie(custCookie)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"currentPassword\":\"CamilaStrong2026!\",\"newPassword\":\"CamilaNueva2026!\"}"))
-            .andExpect(status().isOk());
+            .andExpect(status().isOk())
+            .andReturn();
+        custCookie = pwRes.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
 
         Product prod = productRepository.findAllByTenantIdOrderByNameAsc(patitasId).getFirst();
         String variantId = prod.getVariants().getFirst().getId().toString();

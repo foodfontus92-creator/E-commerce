@@ -36,7 +36,7 @@ export function AuthPage() {
           navigate(redirectTarget);
         } else if (user.role === 'ROLE_SUPER_ADMIN') {
           navigate('/superadmin');
-        } else if (user.role === 'ROLE_ADMIN') {
+        } else if (user.role === 'ROLE_ADMIN' || user.role === 'ROLE_OPERATOR') {
           navigate('/admin');
         } else {
           navigate('/account');

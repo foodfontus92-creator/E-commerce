@@ -2,31 +2,24 @@ package cl.patitas.ecommerce.service;
 
 import cl.patitas.ecommerce.config.ClockConfig;
 import cl.patitas.ecommerce.config.DeliveryProperties;
-import cl.patitas.ecommerce.domain.entity.Order;
-import cl.patitas.ecommerce.domain.entity.PaymentTransaction;
-import cl.patitas.ecommerce.domain.entity.Product;
-import cl.patitas.ecommerce.domain.entity.ProductVariant;
-import cl.patitas.ecommerce.domain.entity.Tenant;
-import cl.patitas.ecommerce.domain.enums.DeliveryStatus;
-import cl.patitas.ecommerce.domain.enums.OrderStatus;
-import cl.patitas.ecommerce.domain.enums.PaymentMethod;
-import cl.patitas.ecommerce.domain.enums.PaymentStatus;
+import cl.patitas.ecommerce.domain.entity.*;
+import cl.patitas.ecommerce.domain.enums.*;
 import cl.patitas.ecommerce.dto.AdminDtos.*;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
-import cl.patitas.ecommerce.repository.OrderRepository;
-import cl.patitas.ecommerce.repository.PaymentTransactionRepository;
-import cl.patitas.ecommerce.repository.ProductRepository;
-import cl.patitas.ecommerce.repository.ProductVariantRepository;
-import cl.patitas.ecommerce.repository.TenantRepository;
+import cl.patitas.ecommerce.repository.*;
 import cl.patitas.ecommerce.security.InputSanitizer;
+import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.security.TenantContext;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -39,12 +32,18 @@ public class AdminDispatchService {
 
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
+    private final CategoryRepository categoryRepository;
+    private final CouponRepository couponRepository;
+    private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
     private final TenantRepository tenantRepository;
     private final InventoryService inventoryService;
     private final OrderService orderService;
     private final DeliverySlotService deliverySlotService;
+    private final AuditLogService auditLogService;
+    private final CouponService couponService;
+    private final PasswordEncoder passwordEncoder;
     private final DeliveryProperties deliveryProperties;
     private final InputSanitizer inputSanitizer;
     private final DtoMapper dtoMapper;
@@ -53,12 +52,18 @@ public class AdminDispatchService {
     public AdminDispatchService(
         ProductRepository productRepository,
         ProductVariantRepository variantRepository,
+        CategoryRepository categoryRepository,
+        CouponRepository couponRepository,
+        UserRepository userRepository,
         OrderRepository orderRepository,
         PaymentTransactionRepository paymentTransactionRepository,
         TenantRepository tenantRepository,
         InventoryService inventoryService,
         OrderService orderService,
         DeliverySlotService deliverySlotService,
+        AuditLogService auditLogService,
+        CouponService couponService,
+        PasswordEncoder passwordEncoder,
         DeliveryProperties deliveryProperties,
         InputSanitizer inputSanitizer,
         DtoMapper dtoMapper,
@@ -66,12 +71,18 @@ public class AdminDispatchService {
     ) {
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
+        this.categoryRepository = categoryRepository;
+        this.couponRepository = couponRepository;
+        this.userRepository = userRepository;
         this.orderRepository = orderRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
         this.tenantRepository = tenantRepository;
         this.inventoryService = inventoryService;
         this.orderService = orderService;
         this.deliverySlotService = deliverySlotService;
+        this.auditLogService = auditLogService;
+        this.couponService = couponService;
+        this.passwordEncoder = passwordEncoder;
         this.deliveryProperties = deliveryProperties;
         this.inputSanitizer = inputSanitizer;
         this.dtoMapper = dtoMapper;
@@ -108,7 +119,7 @@ public class AdminDispatchService {
 
         Product product = new Product();
         product.setTenantId(tenantId);
-        applyProductFields(product, request);
+        applyProductFields(tenantId, product, request);
 
         if (request.variants() != null) {
             for (VariantUpsertRequest variantReq : request.variants()) {
@@ -137,7 +148,7 @@ public class AdminDispatchService {
             throw new BusinessValidationException("El slug ya está en uso: " + newSlug);
         }
 
-        applyProductFields(product, request);
+        applyProductFields(tenantId, product, request);
         Product saved = productRepository.save(product);
         return dtoMapper.toProductResponse(saved);
     }
@@ -182,8 +193,23 @@ public class AdminDispatchService {
             throw new BusinessValidationException("El SKU ya existe: " + newSku);
         }
 
+        Integer prevPrice = variant.getPriceClp();
+        Integer prevDiscount = variant.getSubscriptionDiscountPercent();
         applyVariantFields(variant, request);
         ProductVariant saved = variantRepository.save(variant);
+
+        if (!Objects.equals(prevPrice, saved.getPriceClp())
+            || !Objects.equals(prevDiscount, saved.getSubscriptionDiscountPercent())) {
+            auditLogService.recordCurrentRequest(
+                tenantId,
+                resolveCurrentActorEmail(),
+                "PRICE_CHANGED",
+                "VARIANT",
+                saved.getSku(),
+                "Precio: " + prevPrice + " -> " + saved.getPriceClp()
+                    + " | Descuento: " + prevDiscount + "% -> " + saved.getSubscriptionDiscountPercent() + "%"
+            );
+        }
         return dtoMapper.toVariantResponse(saved);
     }
 
@@ -202,6 +228,22 @@ public class AdminDispatchService {
         requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+
+        if (request.orderStatus() == OrderStatus.CANCELLED && isOrderCancellationLocked(order)) {
+            auditLogService.recordCurrentRequest(
+                tenantId,
+                resolveCurrentActorEmail(),
+                "ORDER_CANCEL_BLOCKED",
+                "ORDER",
+                order.getOrderNumber(),
+                "Intento bloqueado de cancelar orden pagada o en curso (" + order.getOrderStatus() + ")"
+            );
+            throw new BusinessValidationException(
+                "No se puede cancelar una orden ya pagada o en preparación/despacho."
+            );
+        }
+
+        OrderStatus previous = order.getOrderStatus();
         order.setOrderStatus(request.orderStatus());
         if (request.orderStatus() == OrderStatus.PREPARING) {
             order.setDeliveryStatus(DeliveryStatus.PREPARING);
@@ -211,6 +253,14 @@ public class AdminDispatchService {
             order.setDeliveryStatus(DeliveryStatus.DELIVERED);
         }
         Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "ORDER_STATUS_CHANGED",
+            "ORDER",
+            saved.getOrderNumber(),
+            previous + " -> " + saved.getOrderStatus()
+        );
         return dtoMapper.toOrderResponse(saved);
     }
 
@@ -220,6 +270,10 @@ public class AdminDispatchService {
         requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+
+        if (order.getOrderStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessValidationException("No se puede despachar una orden cancelada.");
+        }
 
         order.setDeliveryStatus(request.deliveryStatus());
         if (request.driverName() != null) {
@@ -235,17 +289,24 @@ public class AdminDispatchService {
             order.setDeliveryNotes(cleanNotes.isBlank() ? null : cleanNotes);
         }
 
-        if (order.getOrderStatus() != OrderStatus.CANCELLED) {
-            if (request.deliveryStatus() == DeliveryStatus.PREPARING) {
-                order.setOrderStatus(OrderStatus.PREPARING);
-            } else if (request.deliveryStatus() == DeliveryStatus.OUT_FOR_DELIVERY) {
-                order.setOrderStatus(OrderStatus.OUT_FOR_DELIVERY);
-            } else if (request.deliveryStatus() == DeliveryStatus.DELIVERED) {
-                order.setOrderStatus(OrderStatus.DELIVERED);
-            }
+        if (request.deliveryStatus() == DeliveryStatus.PREPARING) {
+            order.setOrderStatus(OrderStatus.PREPARING);
+        } else if (request.deliveryStatus() == DeliveryStatus.OUT_FOR_DELIVERY) {
+            order.setOrderStatus(OrderStatus.OUT_FOR_DELIVERY);
+        } else if (request.deliveryStatus() == DeliveryStatus.DELIVERED) {
+            order.setOrderStatus(OrderStatus.DELIVERED);
         }
 
         Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "ORDER_DELIVERY_UPDATED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Estado despacho=" + saved.getDeliveryStatus()
+                + (saved.getDriverName() != null ? " | Repartidor=" + saved.getDriverName() : "")
+        );
         return dtoMapper.toOrderResponse(saved);
     }
 
@@ -277,6 +338,14 @@ public class AdminDispatchService {
         paymentTransactionRepository.save(tx);
         Order saved = orderRepository.save(order);
         orderService.createSubscriptionsForOrder(saved, saved.getUser());
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "PAYMENT_APPROVED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Transferencia aprobada por " + tx.getAmountClp() + " CLP"
+        );
         return dtoMapper.toOrderResponse(saved);
     }
 
@@ -286,6 +355,17 @@ public class AdminDispatchService {
         requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+        if (isOrderCancellationLocked(order)) {
+            auditLogService.recordCurrentRequest(
+                tenantId,
+                resolveCurrentActorEmail(),
+                "ORDER_CANCEL_BLOCKED",
+                "ORDER",
+                order.getOrderNumber(),
+                "Intento bloqueado de rechazar orden ya pagada o en curso"
+            );
+            throw new BusinessValidationException("No se puede rechazar una orden pagada o en despacho.");
+        }
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada."));
 
@@ -299,6 +379,14 @@ public class AdminDispatchService {
 
         paymentTransactionRepository.save(tx);
         Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "PAYMENT_REJECTED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Transferencia rechazada"
+        );
         return dtoMapper.toOrderResponse(saved);
     }
 
@@ -380,6 +468,210 @@ public class AdminDispatchService {
         return new DispatchRouteResponse(effectiveFrom, effectiveTo, totalScheduled, sheets);
     }
 
+    // --- Categorías ---
+
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> listCategories() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return categoryRepository.findAllByTenantIdOrderByNameAsc(tenantId).stream()
+            .map(dtoMapper::toCategoryResponse)
+            .toList();
+    }
+
+    @Transactional
+    public CategoryResponse createCategory(CategoryUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        String cleanName = inputSanitizer.sanitizePlainText(request.name());
+        String slugSource = (request.slug() != null && !request.slug().isBlank()) ? request.slug() : cleanName;
+        String cleanSlug = slugify(slugSource);
+        if (cleanSlug.isBlank()) {
+            throw new BusinessValidationException("El slug de la categoría es inválido.");
+        }
+        if (categoryRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
+            throw new BusinessValidationException("Ya existe una categoría con slug: " + cleanSlug);
+        }
+
+        Category category = new Category();
+        category.setTenantId(tenantId);
+        category.setName(cleanName);
+        category.setSlug(cleanSlug);
+        category.setDescription(request.description() != null && !request.description().isBlank()
+            ? inputSanitizer.sanitizePlainText(request.description())
+            : null);
+        category.setActive(request.active());
+
+        return dtoMapper.toCategoryResponse(categoryRepository.save(category));
+    }
+
+    @Transactional
+    public CategoryResponse updateCategory(UUID categoryId, CategoryUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Category category = categoryRepository.findByIdAndTenantId(categoryId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada."));
+
+        String cleanName = inputSanitizer.sanitizePlainText(request.name());
+        String slugSource = (request.slug() != null && !request.slug().isBlank()) ? request.slug() : cleanName;
+        String cleanSlug = slugify(slugSource);
+        if (!category.getSlug().equals(cleanSlug) && categoryRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
+            throw new BusinessValidationException("Ya existe una categoría con slug: " + cleanSlug);
+        }
+
+        category.setName(cleanName);
+        category.setSlug(cleanSlug);
+        category.setDescription(request.description() != null && !request.description().isBlank()
+            ? inputSanitizer.sanitizePlainText(request.description())
+            : null);
+        category.setActive(request.active());
+
+        return dtoMapper.toCategoryResponse(categoryRepository.save(category));
+    }
+
+    @Transactional
+    public void deleteCategory(UUID categoryId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Category category = categoryRepository.findByIdAndTenantId(categoryId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada."));
+        category.setActive(false);
+        categoryRepository.save(category);
+    }
+
+    // --- Cupones ---
+
+    @Transactional(readOnly = true)
+    public List<CouponResponse> listCoupons() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return couponRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId).stream()
+            .map(dtoMapper::toCouponResponse)
+            .toList();
+    }
+
+    @Transactional
+    public CouponResponse createCoupon(CouponUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        String code = couponService.normalizeCode(inputSanitizer.sanitizePlainText(request.code()));
+        if (code.length() < 3) {
+            throw new BusinessValidationException("El código del cupón debe tener al menos 3 caracteres.");
+        }
+        if (couponRepository.existsByTenantIdAndCodeIgnoreCase(tenantId, code)) {
+            throw new BusinessValidationException("Ya existe un cupón con código: " + code);
+        }
+        validateCouponBusinessRules(request);
+
+        Coupon coupon = new Coupon();
+        coupon.setTenantId(tenantId);
+        applyCouponFields(coupon, code, request);
+        return dtoMapper.toCouponResponse(couponRepository.save(coupon));
+    }
+
+    @Transactional
+    public CouponResponse updateCoupon(UUID couponId, CouponUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Coupon coupon = couponRepository.findByIdAndTenantId(couponId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cupón no encontrado."));
+
+        String code = couponService.normalizeCode(inputSanitizer.sanitizePlainText(request.code()));
+        if (!coupon.getCode().equalsIgnoreCase(code) && couponRepository.existsByTenantIdAndCodeIgnoreCase(tenantId, code)) {
+            throw new BusinessValidationException("Ya existe un cupón con código: " + code);
+        }
+        validateCouponBusinessRules(request);
+
+        applyCouponFields(coupon, code, request);
+        return dtoMapper.toCouponResponse(couponRepository.save(coupon));
+    }
+
+    @Transactional
+    public void deleteCoupon(UUID couponId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Coupon coupon = couponRepository.findByIdAndTenantId(couponId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cupón no encontrado."));
+        coupon.setActive(false);
+        couponRepository.save(coupon);
+    }
+
+    // --- Usuarios de la Tienda ---
+
+    @Transactional(readOnly = true)
+    public List<StoreUserResponse> listStoreUsers() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return userRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId).stream()
+            .filter(u -> u.getRole() != Role.ROLE_SUPER_ADMIN)
+            .map(dtoMapper::toStoreUserResponse)
+            .toList();
+    }
+
+    @Transactional
+    public StoreUserResponse createStoreUser(CreateStoreUserRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+
+        if (request.role() != Role.ROLE_OPERATOR && request.role() != Role.ROLE_ADMIN) {
+            throw new BusinessValidationException("Solo puedes crear cuentas con rol Operador o Administrador de tienda.");
+        }
+
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByTenantIdAndEmailIgnoreCase(tenantId, normalizedEmail)) {
+            throw new BusinessValidationException("Ya existe un usuario registrado con ese correo en esta tienda.");
+        }
+
+        User user = new User();
+        user.setTenantId(tenantId);
+        user.setFullName(inputSanitizer.sanitizePlainText(request.fullName()));
+        user.setEmail(normalizedEmail);
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setPhoneWhatsapp(request.phoneWhatsapp().trim());
+        user.setRole(request.role());
+        user.setEnabled(true);
+
+        User saved = userRepository.save(user);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "USER_CREATED",
+            "USER",
+            saved.getEmail(),
+            "Cuenta creada con rol " + saved.getRole()
+        );
+        return dtoMapper.toStoreUserResponse(saved);
+    }
+
+    @Transactional
+    public StoreUserResponse updateStoreUserStatus(UUID targetUserId, boolean enabled, SecurityUser currentUser) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        if (currentUser != null && currentUser.getId().equals(targetUserId) && !enabled) {
+            throw new BusinessValidationException("No puedes desactivar tu propia cuenta administrativa.");
+        }
+
+        User target = userRepository.findByIdAndTenantId(targetUserId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado en esta tienda."));
+        if (target.getRole() == Role.ROLE_SUPER_ADMIN) {
+            throw new AccessDeniedException("No puedes modificar una cuenta SuperAdmin.");
+        }
+
+        target.setEnabled(enabled);
+        User saved = userRepository.save(target);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "USER_STATUS_CHANGED",
+            "USER",
+            saved.getEmail(),
+            "enabled=" + enabled
+        );
+        return dtoMapper.toStoreUserResponse(saved);
+    }
+
+    // --- Configuración de Tienda ---
+
     @Transactional(readOnly = true)
     public StoreSettingsResponse getStoreSettings() {
         Long tenantId = TenantContext.requireTenantId();
@@ -432,6 +724,54 @@ public class AdminDispatchService {
         return toStoreSettings(tenantRepository.save(t));
     }
 
+    private boolean isOrderCancellationLocked(Order order) {
+        if (order.getOrderStatus() == OrderStatus.PREPARING
+            || order.getOrderStatus() == OrderStatus.OUT_FOR_DELIVERY
+            || order.getOrderStatus() == OrderStatus.DELIVERED) {
+            return true;
+        }
+        return order.getPaymentTransactions().stream()
+            .anyMatch(tx -> tx.getStatus() == PaymentStatus.APPROVED);
+    }
+
+    private String resolveCurrentActorEmail() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return (auth != null && auth.getName() != null) ? auth.getName() : "admin";
+    }
+
+    private void validateCouponBusinessRules(CouponUpsertRequest request) {
+        if (request.discountType() == CouponDiscountType.PERCENTAGE && request.discountValue() > 90) {
+            throw new BusinessValidationException("El descuento porcentual máximo permitido es 90%.");
+        }
+        if (request.validFrom() != null && request.validUntil() != null
+            && request.validUntil().isBefore(request.validFrom())) {
+            throw new BusinessValidationException("La fecha de término debe ser posterior al inicio de vigencia.");
+        }
+    }
+
+    private void applyCouponFields(Coupon coupon, String code, CouponUpsertRequest request) {
+        coupon.setCode(code);
+        coupon.setDescription(request.description() != null && !request.description().isBlank()
+            ? inputSanitizer.sanitizePlainText(request.description())
+            : null);
+        coupon.setDiscountType(request.discountType());
+        coupon.setDiscountValue(request.discountValue());
+        coupon.setMinOrderClp(request.minOrderClp());
+        coupon.setMaxUses(request.maxUses());
+        coupon.setValidFrom(request.validFrom());
+        coupon.setValidUntil(request.validUntil());
+        coupon.setActive(request.active());
+    }
+
+    private String slugify(String raw) {
+        String normalized = Normalizer.normalize(raw, Normalizer.Form.NFD)
+            .replaceAll("[\\p{InCombiningDiacriticalMarks}]", "")
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9-]+", "-")
+            .replaceAll("^-+|-+$", "");
+        return normalized.length() > 120 ? normalized.substring(0, 120) : normalized;
+    }
+
     private StoreSettingsResponse toStoreSettings(Tenant t) {
         return new StoreSettingsResponse(
             t.getSlug(),
@@ -447,7 +787,7 @@ public class AdminDispatchService {
         );
     }
 
-    private void applyProductFields(Product product, ProductUpsertRequest request) {
+    private void applyProductFields(Long tenantId, Product product, ProductUpsertRequest request) {
         product.setName(inputSanitizer.sanitizePlainText(request.name()));
         product.setSlug(inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT));
         product.setDescription(inputSanitizer.sanitizePlainText(request.description()));
@@ -457,6 +797,13 @@ public class AdminDispatchService {
         product.setBrand(inputSanitizer.sanitizePlainText(request.brand()));
         product.setImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.imageUrl()));
         product.setActive(request.active());
+        if (request.categoryId() != null) {
+            Category category = categoryRepository.findByIdAndTenantId(request.categoryId(), tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada en esta tienda."));
+            product.setCategory(category);
+        } else {
+            product.setCategory(null);
+        }
     }
 
     private void applyVariantFields(ProductVariant variant, VariantUpsertRequest request) {

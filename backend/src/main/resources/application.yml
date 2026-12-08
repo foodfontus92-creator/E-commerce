@@ -55,6 +55,7 @@ app:
     enabled: ${RATE_LIMIT_ENABLED:true}
     login-max-per-minute: ${RATE_LIMIT_LOGIN:5}
     register-max-per-minute: ${RATE_LIMIT_REGISTER:5}
+    password-max-per-minute: ${RATE_LIMIT_PASSWORD:5}
     orders-max-per-minute: ${RATE_LIMIT_ORDERS:10}
   uploads:
     receipts-dir: ${RECEIPTS_UPLOAD_DIR:./uploads/receipts}

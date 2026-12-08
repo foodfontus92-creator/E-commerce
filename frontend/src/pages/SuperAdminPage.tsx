@@ -34,6 +34,7 @@ import { getStoreInitials } from '../lib/tenant';
 import { useAuthStore } from '../store/useAuthStore';
 import type {
   AdminPasswordResetResponse,
+  AuditLogItem,
   CreateTenantPayload,
   PlatformMetrics,
   RecordTenantPaymentPayload,
@@ -363,6 +364,10 @@ export function SuperAdminPage() {
   const [togglingSelfServiceId, setTogglingSelfServiceId] = useState<number | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<'tenants' | 'audit'>('tenants');
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
+  const [auditActionFilter, setAuditActionFilter] = useState<string>('');
 
   // Create Drawer
   const [createOpen, setCreateOpen] = useState<boolean>(false);
@@ -407,16 +412,32 @@ export function SuperAdminPage() {
     }, 4500);
   }, []);
 
+  const loadAuditLogs = useCallback(async (actionFilter?: string) => {
+    setLoadingLogs(true);
+    try {
+      const { data } = await api.get<AuditLogItem[]>('/superadmin/audit-logs', {
+        params: actionFilter ? { action: actionFilter } : undefined,
+      });
+      setAuditLogs(data);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudieron cargar los logs de seguridad.'));
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, []);
+
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [metricsRes, tenantsRes] = await Promise.all([
+      const [metricsRes, tenantsRes, logsRes] = await Promise.all([
         api.get<PlatformMetrics>('/superadmin/metrics'),
         api.get<TenantSummary[]>('/superadmin/tenants'),
+        api.get<AuditLogItem[]>('/superadmin/audit-logs'),
       ]);
       setMetrics(metricsRes.data);
       setTenants(tenantsRes.data);
+      setAuditLogs(logsRes.data);
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudieron cargar las métricas y comercios SaaS.'));
     } finally {
@@ -982,8 +1003,144 @@ export function SuperAdminPage() {
         </div>
       )}
 
+      {/* View Mode Switch + Search & Filters */}
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setViewMode('tenants')}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition ${
+            viewMode === 'tenants'
+              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Store className="h-4 w-4" />
+          Comercios SaaS ({tenants.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('audit');
+            void loadAuditLogs(auditActionFilter || undefined);
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition ${
+            viewMode === 'audit'
+              ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+              : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <ShieldAlert className="h-4 w-4" />
+          Logs de Seguridad ({auditLogs.length})
+        </button>
+      </div>
+
+      {viewMode === 'audit' ? (
+        <div className="mt-4 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-white">
+                Registro de Auditoría y Seguridad en PostgreSQL
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Logins fallidos/bloqueados, accesos cross-tenant, pagos, cambios de clave y bloqueos de cancelación.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={auditActionFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAuditActionFilter(val);
+                  void loadAuditLogs(val || undefined);
+                }}
+                className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200"
+              >
+                <option value="">Todos los eventos</option>
+                <option value="LOGIN_FAILED">LOGIN_FAILED</option>
+                <option value="LOGIN_LOCKED">LOGIN_LOCKED</option>
+                <option value="CROSS_TENANT_BLOCKED">CROSS_TENANT_BLOCKED</option>
+                <option value="PASSWORD_CHANGED">PASSWORD_CHANGED</option>
+                <option value="ORDER_CANCEL_BLOCKED">ORDER_CANCEL_BLOCKED</option>
+                <option value="ORDER_STATUS_CHANGED">ORDER_STATUS_CHANGED</option>
+                <option value="PAYMENT_APPROVED">PAYMENT_APPROVED</option>
+                <option value="PRICE_CHANGED">PRICE_CHANGED</option>
+                <option value="USER_CREATED">USER_CREATED</option>
+                <option value="USER_STATUS_CHANGED">USER_STATUS_CHANGED</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadAuditLogs(auditActionFilter || undefined)}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
+              >
+                Actualizar
+              </button>
+            </div>
+          </div>
+
+          {loadingLogs && auditLogs.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400">
+              Cargando eventos de auditoría...
+            </div>
+          ) : auditLogs.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400">
+              No hay eventos registrados para este filtro.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-800 text-left text-xs">
+                <thead className="bg-slate-950/70 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3">Fecha</th>
+                    <th className="px-4 py-3">Acción</th>
+                    <th className="px-4 py-3">Actor</th>
+                    <th className="px-4 py-3">Tenant</th>
+                    <th className="px-4 py-3">Objetivo</th>
+                    <th className="px-4 py-3">IP</th>
+                    <th className="px-4 py-3">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {auditLogs.map((logItem) => (
+                    <tr key={logItem.id} className="hover:bg-slate-800/40">
+                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-slate-400">
+                        {new Date(logItem.timestamp).toLocaleString('es-CL')}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                            logItem.action.includes('BLOCKED') ||
+                            logItem.action.includes('LOCKED') ||
+                            logItem.action.includes('FAILED')
+                              ? 'bg-red-500/15 text-red-300'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                          }`}
+                        >
+                          {logItem.action}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-200">{logItem.actorEmail ?? '—'}</td>
+                      <td className="px-4 py-2.5 font-mono text-slate-400">
+                        {logItem.tenantId ?? '—'}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-300">
+                        {logItem.targetEntity ? `${logItem.targetEntity}: ` : ''}
+                        {logItem.targetId ?? '—'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-slate-400">
+                        {logItem.ipAddress ?? '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-300">{logItem.details ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {/* Search & Filters */}
-      <div className="mt-6 flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 lg:flex-row lg:items-center">
+      <div className="mt-4 flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 lg:flex-row lg:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
@@ -1347,6 +1504,8 @@ export function SuperAdminPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal: Registrar Pago & Historial SaaS */}
       {paymentTenant && (

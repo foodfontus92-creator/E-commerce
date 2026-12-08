@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.UUID;
 
@@ -40,7 +41,7 @@ public class JwtService {
     }
 
     public String generateAccessToken(SecurityUser user) {
-        Instant now = Instant.now();
+        Instant now = resolveIssuedInstant(user.getPasswordChangedAt());
         Instant expiry = now.plusMillis(jwtProperties.accessExpirationMs());
 
         return Jwts.builder()
@@ -53,6 +54,7 @@ public class JwtService {
             .claim("tenantId", user.getTenantId())
             .claim("role", user.getRole().name())
             .claim("fullName", user.getFullName())
+            .claim("iatMs", now.toEpochMilli())
             .issuedAt(Date.from(now))
             .expiration(Date.from(expiry))
             .signWith(signingKey, Jwts.SIG.HS512)
@@ -60,7 +62,7 @@ public class JwtService {
     }
 
     public String generateRefreshToken(SecurityUser user) {
-        Instant now = Instant.now();
+        Instant now = resolveIssuedInstant(user.getPasswordChangedAt());
         Instant expiry = now.plusMillis(jwtProperties.refreshExpirationMs());
 
         return Jwts.builder()
@@ -72,10 +74,33 @@ public class JwtService {
             .claim("uid", user.getId().toString())
             .claim("tenantId", user.getTenantId())
             .claim("role", user.getRole().name())
+            .claim("iatMs", now.toEpochMilli())
             .issuedAt(Date.from(now))
             .expiration(Date.from(expiry))
             .signWith(signingKey, Jwts.SIG.HS512)
             .compact();
+    }
+
+    public boolean isIssuedBeforePasswordChange(Claims claims, OffsetDateTime passwordChangedAt) {
+        if (passwordChangedAt == null) {
+            return false;
+        }
+        Number iatMsNum = claims.get("iatMs", Number.class);
+        long issuedMs = iatMsNum != null
+            ? iatMsNum.longValue()
+            : (claims.getIssuedAt() != null ? claims.getIssuedAt().getTime() : 0L);
+        return issuedMs <= passwordChangedAt.toInstant().toEpochMilli();
+    }
+
+    private Instant resolveIssuedInstant(OffsetDateTime passwordChangedAt) {
+        Instant now = Instant.now();
+        if (passwordChangedAt != null) {
+            Instant minIat = passwordChangedAt.toInstant().plusMillis(1);
+            if (now.isBefore(minIat)) {
+                return minIat;
+            }
+        }
+        return now;
     }
 
     public Claims parseAndValidate(String token, String expectedType) {

@@ -34,6 +34,8 @@ public final class ProductDtos {
         String brand,
         String imageUrl,
         boolean active,
+        UUID categoryId,
+        String categoryName,
         List<ProductVariantResponse> variants
     ) {}
 
@@ -90,6 +92,8 @@ public final class ProductDtos {
         String imageUrl,
 
         boolean active,
+
+        UUID categoryId,
 
         @Valid
         List<VariantUpsertRequest> variants

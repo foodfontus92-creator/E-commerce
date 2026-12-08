@@ -75,6 +75,12 @@ class SecurityHardeningIntegrationTest {
     private RateLimitingFilter rateLimitingFilter;
     @Autowired
     private TokenBlacklistService tokenBlacklistService;
+    @Autowired
+    private CategoryRepository categoryRepository;
+    @Autowired
+    private CouponRepository couponRepository;
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     private Long patitasTenantId;
     private User customerA;
@@ -87,9 +93,12 @@ class SecurityHardeningIntegrationTest {
     void setUp() {
         rateLimitingFilter.clearBuckets();
         tokenBlacklistService.clear();
+        auditLogRepository.deleteAll();
+        couponRepository.deleteAll();
         subscriptionRepository.deleteAll();
         orderRepository.deleteAll();
         productRepository.deleteAll();
+        categoryRepository.deleteAll();
         userRepository.deleteAll();
 
         Tenant patitas = tenantRepository.findBySlugIgnoreCase("patitas").orElseGet(() -> {
@@ -399,10 +408,343 @@ class SecurityHardeningIntegrationTest {
             .andExpect(header().string("X-Frame-Options", "DENY"))
             .andExpect(header().string("X-Content-Type-Options", "nosniff"))
             .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+            .andExpect(header().string("Strict-Transport-Security", containsString("max-age=31536000")))
             .andExpect(header().string("Content-Security-Policy", containsString("webpay3gint.transbank.cl")));
 
         // Admin sí accede a endpoint protegido
         mockMvc.perform(get("/api/v1/admin/orders").cookie(adminCookies))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void blocksCrossTenantAccessAndDisabledUser() throws Exception {
+        Tenant tenantB = tenantRepository.findBySlugIgnoreCase("tienda-b").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("tienda-b");
+            t.setName("Tienda B");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+        assertThat(tenantB.getId()).isNotEqualTo(patitasTenantId);
+
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+
+        // Sesión de patitas usada contra tienda-b -> 403 Forbidden + audit log
+        mockMvc.perform(get("/api/v1/orders/my-orders")
+                .header("X-Tenant-Slug", "tienda-b")
+                .cookie(cookiesA))
+            .andExpect(status().isForbidden());
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("CROSS_TENANT_BLOCKED"))
+            .isNotEmpty();
+
+        // Deshabilitar usuario en BD corta acceso con su cookie activa (401)
+        customerA.setEnabled(false);
+        userRepository.save(customerA);
+
+        mockMvc.perform(get("/api/v1/auth/me").cookie(cookiesA))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void enforcesServerSidePricingAndCouponCalculation() throws Exception {
+        Coupon coupon = new Coupon();
+        coupon.setTenantId(patitasTenantId);
+        coupon.setCode("BIENVENIDA10");
+        coupon.setDescription("10% de descuento");
+        coupon.setDiscountType(CouponDiscountType.PERCENTAGE);
+        coupon.setDiscountValue(10);
+        coupon.setMinOrderClp(10000);
+        coupon.setMaxUses(5);
+        coupon.setCurrentUses(0);
+        coupon.setActive(true);
+        coupon = couponRepository.save(coupon);
+
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+
+        mockMvc.perform(post("/api/v1/coupons/validate")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"bienvenida10\",\"subtotalClp\":80000}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.valid").value(true))
+            .andExpect(jsonPath("$.discountClp").value(8000));
+
+        // Intento de enviar discountClp manipulado en JSON -> 400 Bad Request
+        String tamperedBody = """
+            {
+              "customerName": "Cliente A",
+              "customerEmail": "a@test.cl",
+              "customerWhatsapp": "+56911112222",
+              "deliveryType": "STORE_PICKUP",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "discountClp": 79999,
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(tamperedBody))
+            .andExpect(status().isBadRequest());
+
+        // Compra legítima con cupón real recalculado en servidor (80.000 - 10% = 72.000)
+        String validOrderBody = """
+            {
+              "customerName": "Cliente A",
+              "customerEmail": "a@test.cl",
+              "customerWhatsapp": "+56911112222",
+              "deliveryType": "DELIVERY",
+              "shippingAddress": "Av. Providencia 1000",
+              "commune": "Providencia",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "couponCode": "BIENVENIDA10",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(validOrderBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.subtotalClp").value(80000))
+            .andExpect(jsonPath("$.couponCode").value("BIENVENIDA10"))
+            .andExpect(jsonPath("$.discountClp").value(8000))
+            .andExpect(jsonPath("$.shippingCostClp").value(0))
+            .andExpect(jsonPath("$.totalClp").value(72000));
+
+        Coupon reloaded = couponRepository.findById(coupon.getId()).orElseThrow();
+        assertThat(reloaded.getCurrentUses()).isEqualTo(1);
+    }
+
+    @Test
+    void blocksCancellationOfPaidOrPreparingOrders() throws Exception {
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+
+        String transferOrderBody = """
+            {
+              "customerName": "Cliente A",
+              "customerEmail": "a@test.cl",
+              "customerWhatsapp": "+56911112222",
+              "deliveryType": "STORE_PICKUP",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "BANK_TRANSFER",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        MvcResult created = mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(transferOrderBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        String orderId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Aprobar transferencia -> pago APPROVED
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/approve-transfer")
+                .cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.payment.status").value("APPROVED"));
+
+        // Intentar cancelar orden pagada -> bloqueado con 400 + audit log
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"CANCELLED\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message", containsString("No se puede cancelar")));
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("ORDER_CANCEL_BLOCKED"))
+            .isNotEmpty();
+    }
+
+    @Test
+    void restrictsOperatorToDeliveryAndDispatchRoutesOnly() throws Exception {
+        saveUser("Operador Sec", "operator@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
+
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] operatorCookies = loginCookies("operator@test.cl", "OperatorStrong2026!");
+
+        String orderBody = """
+            {
+              "customerName": "Cliente A",
+              "customerEmail": "a@test.cl",
+              "customerWhatsapp": "+56911112222",
+              "deliveryType": "DELIVERY",
+              "shippingAddress": "Av. Italia 123",
+              "commune": "Providencia",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        MvcResult created = mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(orderBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        String orderId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Permitido para ROLE_OPERATOR
+        mockMvc.perform(get("/api/v1/admin/orders").cookie(operatorCookies))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/dispatch-routes").cookie(operatorCookies))
+            .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"PREPARING\",\"driverName\":\"Pedro\",\"driverPhone\":\"+56922223333\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryStatus").value("PREPARING"));
+
+        // Bloqueado para ROLE_OPERATOR -> 403 Forbidden
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"CANCELLED\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/products")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/v1/admin/variants/" + variantId)
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"weightKg\":10,\"sku\":\"ORI-SEC-10\",\"priceClp\":1000,\"subscriptionDiscountPercent\":0,\"stock\":10}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/categories")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Cat\",\"active\":true}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/coupons")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"HACK\",\"discountType\":\"PERCENTAGE\",\"discountValue\":50,\"minOrderClp\":0,\"active\":true}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/users")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fullName\":\"X\",\"email\":\"x@test.cl\",\"password\":\"StrongPass2026!\",\"phoneWhatsapp\":\"+56911112222\",\"role\":\"ROLE_ADMIN\"}"))
+            .andExpect(status().isForbidden());
+
+        // Operador tampoco puede realizar compras como cliente -> 403 Forbidden
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(orderBody))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void revokesExistingJwtTokensAfterPasswordChange() throws Exception {
+        Cookie[] initialCookies = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie oldAccess = initialCookies[0];
+        Cookie oldRefresh = initialCookies[1];
+
+        MvcResult changed = mockMvc.perform(patch("/api/v1/auth/password")
+                .cookie(oldAccess)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"ClienteStrong2026!\",\"newPassword\":\"NewClienteStrong2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+
+        Cookie rotatedAccess = changed.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+        assertThat(rotatedAccess).isNotNull();
+
+        // Tokens antiguos quedan revocados inmediatamente (401)
+        mockMvc.perform(get("/api/v1/auth/me").cookie(oldAccess))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(oldRefresh))
+            .andExpect(status().isUnauthorized());
+
+        // Nueva sesión sigue activa (200) y auditoría registrada
+        mockMvc.perform(get("/api/v1/auth/me").cookie(rotatedAccess))
+            .andExpect(status().isOk());
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("PASSWORD_CHANGED"))
+            .isNotEmpty();
+    }
+
+    @Test
+    void locksOutIpForFifteenMinutesAfterTenFailedLoginsAndRateLimitsPasswordChange() throws Exception {
+        String attackerIp = "198.51.100.77";
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                    .header("X-Forwarded-For", attackerIp)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"a@test.cl\",\"password\":\"WrongPass123!\"}"))
+                .andExpect(status().isUnauthorized());
+        }
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                .header("X-Forwarded-For", attackerIp)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"a@test.cl\",\"password\":\"WrongPass123!\"}"))
+            .andExpect(status().isTooManyRequests());
+
+        // Simular ventana siguiente hasta completar 10 fallos consecutivos -> bloqueo de 15 minutos
+        rateLimitingFilter.clearMinuteWindowsOnly();
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                    .header("X-Forwarded-For", attackerIp)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"a@test.cl\",\"password\":\"WrongPass123!\"}"))
+                .andExpect(status().isUnauthorized());
+        }
+
+        rateLimitingFilter.clearMinuteWindowsOnly();
+        MvcResult lockedRes = mockMvc.perform(post("/api/v1/auth/login")
+                .header("X-Forwarded-For", attackerIp)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"a@test.cl\",\"password\":\"ClienteStrong2026!\"}"))
+            .andExpect(status().isTooManyRequests())
+            .andReturn();
+
+        long retryAfter = Long.parseLong(lockedRes.getResponse().getHeader(HttpHeaders.RETRY_AFTER));
+        assertThat(retryAfter).isGreaterThanOrEqualTo(800L);
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("LOGIN_LOCKED"))
+            .isNotEmpty();
+
+        // Rate limiting en PATCH /api/v1/auth/password (máximo 5 intentos por minuto)
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        String pwIp = "198.51.100.88";
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(patch("/api/v1/auth/password")
+                    .header("X-Forwarded-For", pwIp)
+                    .cookie(cookiesA)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"currentPassword\":\"IncorrectCurrent!1\",\"newPassword\":\"AnotherStrong2026!\"}"))
+                .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(patch("/api/v1/auth/password")
+                .header("X-Forwarded-For", pwIp)
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"IncorrectCurrent!1\",\"newPassword\":\"AnotherStrong2026!\"}"))
+            .andExpect(status().isTooManyRequests());
     }
 }

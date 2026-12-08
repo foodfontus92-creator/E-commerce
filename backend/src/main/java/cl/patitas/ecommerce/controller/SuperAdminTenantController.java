@@ -1,6 +1,8 @@
 package cl.patitas.ecommerce.controller;
 
+import cl.patitas.ecommerce.dto.AdminDtos.AuditLogResponse;
 import cl.patitas.ecommerce.dto.TenantDtos.*;
+import cl.patitas.ecommerce.service.AuditLogService;
 import cl.patitas.ecommerce.service.TenantService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -16,9 +18,11 @@ import java.util.List;
 public class SuperAdminTenantController {
 
     private final TenantService tenantService;
+    private final AuditLogService auditLogService;
 
-    public SuperAdminTenantController(TenantService tenantService) {
+    public SuperAdminTenantController(TenantService tenantService, AuditLogService auditLogService) {
         this.tenantService = tenantService;
+        this.auditLogService = auditLogService;
     }
 
     @GetMapping("/metrics")
@@ -80,5 +84,14 @@ public class SuperAdminTenantController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<TenantPaymentResponse>> listTenantPayments(@PathVariable Long id) {
         return ResponseEntity.ok(tenantService.listTenantPayments(id));
+    }
+
+    @GetMapping("/audit-logs")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<AuditLogResponse>> listAuditLogs(
+        @RequestParam(required = false) Long tenantId,
+        @RequestParam(required = false) String action
+    ) {
+        return ResponseEntity.ok(auditLogService.listRecentLogs(tenantId, action));
     }
 }

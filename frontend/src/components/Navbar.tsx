@@ -30,7 +30,10 @@ export function Navbar() {
   const primaryColor = useTenantStore((s) => s.primaryColor);
   const brandBgStyle = { backgroundColor: primaryColor || 'var(--color-primary)' };
 
-  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  const isAdminRole =
+    user?.role === 'ROLE_ADMIN' ||
+    user?.role === 'ROLE_OPERATOR' ||
+    user?.role === 'ROLE_SUPER_ADMIN';
   const quickQuery = searchParams.get('q') ?? '';
   const isCatalogView =
     location.pathname === '/' ||
@@ -55,7 +58,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-sage-200/70 bg-oat/95 backdrop-blur-md">
-      {user?.role === 'ROLE_ADMIN' && (
+      {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
         <div className="bg-slate-900 px-4 py-1.5 text-center text-xs font-semibold text-white">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-3">
             <span className="inline-flex items-center gap-1.5 text-amber-300">
@@ -66,7 +69,7 @@ export function Navbar() {
               to="/admin"
               className="rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold text-white transition hover:bg-white/25"
             >
-              Volver al Panel Admin →
+              Volver al Panel →
             </Link>
           </div>
         </div>
@@ -143,6 +146,14 @@ export function Navbar() {
             <Flame className="h-3.5 w-3.5" />
             Ofertas / Packs
           </NavLink>
+          <NavLink
+            to="/contacto"
+            className={({ isActive }) =>
+              isActive ? 'text-sage-600 font-bold' : 'transition hover:text-sage-600'
+            }
+          >
+            Contacto
+          </NavLink>
 
           {user && !isAdminRole && (
             <NavLink
@@ -154,7 +165,7 @@ export function Navbar() {
               Mis Pedidos
             </NavLink>
           )}
-          {user?.role === 'ROLE_ADMIN' && (
+          {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
             <NavLink
               to="/admin"
               className={({ isActive }) =>
@@ -166,7 +177,7 @@ export function Navbar() {
               }
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Admin
+              {user.role === 'ROLE_OPERATOR' ? 'Reparto' : 'Admin'}
             </NavLink>
           )}
           {user?.role === 'ROLE_SUPER_ADMIN' && (
@@ -215,7 +226,7 @@ export function Navbar() {
               to={
                 user.role === 'ROLE_SUPER_ADMIN'
                   ? '/superadmin'
-                  : user.role === 'ROLE_ADMIN'
+                  : user.role === 'ROLE_ADMIN' || user.role === 'ROLE_OPERATOR'
                   ? '/admin'
                   : '/account'
               }
@@ -234,11 +245,11 @@ export function Navbar() {
             </Link>
           )}
 
-          {user?.role === 'ROLE_ADMIN' && (
+          {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
             <Link
               to="/admin"
               className="inline-flex items-center rounded-full bg-terracotta-500 p-2 text-white md:hidden"
-              title="Panel Admin"
+              title="Panel de Tienda"
             >
               <ShieldCheck className="h-4 w-4" />
             </Link>
@@ -303,6 +314,14 @@ export function Navbar() {
           >
             <Flame className="h-3 w-3" />
             Ofertas
+          </NavLink>
+          <NavLink
+            to="/contacto"
+            className={({ isActive }) =>
+              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+            }
+          >
+            Contacto
           </NavLink>
         </div>
 

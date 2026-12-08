@@ -1,14 +1,20 @@
 package cl.patitas.ecommerce.dto;
 
+import cl.patitas.ecommerce.domain.enums.CouponDiscountType;
 import cl.patitas.ecommerce.domain.enums.DeliveryStatus;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PaymentMethod;
 import cl.patitas.ecommerce.domain.enums.PaymentStatus;
+import cl.patitas.ecommerce.domain.enums.Role;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -103,5 +109,141 @@ public final class AdminDtos {
         String heroSubtitle,
 
         String heroImageUrl
+    ) {}
+
+    public record CategoryResponse(
+        UUID id,
+        String name,
+        String slug,
+        String description,
+        boolean active
+    ) {}
+
+    public record CategoryUpsertRequest(
+        @NotBlank(message = "El nombre de la categoría es obligatorio.")
+        @Size(max = 100)
+        String name,
+
+        @Size(max = 120)
+        String slug,
+
+        @Size(max = 500)
+        String description,
+
+        boolean active
+    ) {}
+
+    public record CouponResponse(
+        UUID id,
+        String code,
+        String description,
+        CouponDiscountType discountType,
+        Integer discountValue,
+        Integer minOrderClp,
+        Integer maxUses,
+        Integer currentUses,
+        OffsetDateTime validFrom,
+        OffsetDateTime validUntil,
+        boolean active
+    ) {}
+
+    public record CouponUpsertRequest(
+        @NotBlank(message = "El código del cupón es obligatorio.")
+        @Size(max = 40)
+        String code,
+
+        @Size(max = 200)
+        String description,
+
+        @NotNull(message = "El tipo de descuento es obligatorio.")
+        CouponDiscountType discountType,
+
+        @NotNull(message = "El valor del descuento es obligatorio.")
+        @Min(value = 1, message = "El descuento debe ser mayor a 0.")
+        Integer discountValue,
+
+        @NotNull
+        @Min(value = 0, message = "El mínimo de compra no puede ser negativo.")
+        Integer minOrderClp,
+
+        @Min(value = 1, message = "El límite de usos debe ser al menos 1.")
+        Integer maxUses,
+
+        OffsetDateTime validFrom,
+
+        OffsetDateTime validUntil,
+
+        boolean active
+    ) {}
+
+    public record ValidateCouponRequest(
+        @NotBlank(message = "Ingresa un código promocional.")
+        @Size(max = 40)
+        String code,
+
+        @NotNull
+        @Min(0)
+        Integer subtotalClp
+    ) {}
+
+    public record ValidateCouponResponse(
+        boolean valid,
+        String code,
+        CouponDiscountType discountType,
+        Integer discountValue,
+        Integer discountClp,
+        Integer minOrderClp,
+        String message
+    ) {}
+
+    public record StoreUserResponse(
+        UUID id,
+        String fullName,
+        String email,
+        String phoneWhatsapp,
+        Role role,
+        boolean enabled,
+        OffsetDateTime createdAt
+    ) {}
+
+    public record CreateStoreUserRequest(
+        @NotBlank(message = "El nombre completo es obligatorio.")
+        @Size(max = 150)
+        String fullName,
+
+        @NotBlank(message = "El correo es obligatorio.")
+        @Email(message = "El correo no es válido.")
+        String email,
+
+        @NotBlank(message = "La contraseña es obligatoria.")
+        @Pattern(
+            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z\\d]).{10,100}$",
+            message = "La contraseña debe tener al menos 10 caracteres, mayúscula, minúscula, número y símbolo."
+        )
+        String password,
+
+        @NotBlank(message = "El WhatsApp es obligatorio.")
+        @Pattern(regexp = "^\\+569\\d{8}$", message = "El WhatsApp debe tener formato +569XXXXXXXX.")
+        String phoneWhatsapp,
+
+        @NotNull(message = "El rol es obligatorio.")
+        Role role
+    ) {}
+
+    public record UpdateStoreUserStatusRequest(
+        @NotNull(message = "El estado es obligatorio.")
+        Boolean enabled
+    ) {}
+
+    public record AuditLogResponse(
+        Long id,
+        Long tenantId,
+        String actorEmail,
+        String action,
+        String targetEntity,
+        String targetId,
+        String details,
+        String ipAddress,
+        OffsetDateTime timestamp
     ) {}
 }
