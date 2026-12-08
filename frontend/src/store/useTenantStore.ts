@@ -18,6 +18,14 @@ interface TenantState {
   heroSubtitle: string | null;
   heroImageUrl: string | null;
   allowClientAdmin: boolean;
+  webpayEnabled: boolean;
+  shippingCostClp: number;
+  freeShippingThresholdClp: number;
+  deliveryTimeWindow: string;
+  pickupAddress: string;
+  deliveryDaysLabel: string;
+  deliveryDaysOfWeek: string;
+  bankTransferInfo: string | null;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -43,6 +51,14 @@ export const useTenantStore = create<TenantState>()((set) => ({
   heroSubtitle: null,
   heroImageUrl: null,
   allowClientAdmin: true,
+  webpayEnabled: false,
+  shippingCostClp: 3990,
+  freeShippingThresholdClp: 45000,
+  deliveryTimeWindow: '10:00 - 18:00',
+  pickupAddress: 'Retiro en tienda',
+  deliveryDaysLabel: 'Lun / Mié / Vie',
+  deliveryDaysOfWeek: '1,3,5',
+  bankTransferInfo: null,
   loading: true,
   loaded: false,
   error: null,
@@ -73,6 +89,14 @@ export const useTenantStore = create<TenantState>()((set) => ({
         heroSubtitle: data.heroSubtitle,
         heroImageUrl: data.heroImageUrl,
         allowClientAdmin: data.allowClientAdmin ?? true,
+        webpayEnabled: data.webpayEnabled ?? false,
+        shippingCostClp: data.shippingCostClp ?? 3990,
+        freeShippingThresholdClp: data.freeShippingThresholdClp ?? 45000,
+        deliveryTimeWindow: data.deliveryTimeWindow ?? '10:00 - 18:00',
+        pickupAddress: data.pickupAddress ?? 'Retiro en tienda',
+        deliveryDaysLabel: data.deliveryDaysLabel || 'Lun / Mié / Vie',
+        deliveryDaysOfWeek: data.deliveryDaysOfWeek || '1,3,5',
+        bankTransferInfo: data.bankTransferInfo ?? null,
         loading: false,
         loaded: true,
         error: null,

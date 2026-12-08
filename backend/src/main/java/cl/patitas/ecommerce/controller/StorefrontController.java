@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/storefront")
+@RequestMapping("/api/v1")
 public class StorefrontController {
 
     private final TenantService tenantService;
@@ -17,7 +17,7 @@ public class StorefrontController {
         this.tenantService = tenantService;
     }
 
-    @GetMapping("/config")
+    @GetMapping({"/storefront/config", "/public/tenant"})
     public ResponseEntity<StorefrontConfigResponse> getConfig() {
         return ResponseEntity.ok(tenantService.getActiveStorefrontConfig());
     }

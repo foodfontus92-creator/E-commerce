@@ -83,7 +83,10 @@ public final class AdminDtos {
         String announcementBar,
         String heroTitle,
         String heroSubtitle,
-        String heroImageUrl
+        String heroImageUrl,
+        String deliveryDaysLabel,
+        String deliveryDaysOfWeek,
+        String bankTransferInfo
     ) {}
 
     public record UpdateStoreSettingsRequest(
@@ -109,7 +112,20 @@ public final class AdminDtos {
 
         String heroSubtitle,
 
-        String heroImageUrl
+        String heroImageUrl,
+
+        @Size(max = 120)
+        String deliveryDaysLabel,
+
+        @Size(max = 30)
+        @Pattern(
+            regexp = "^([1-7](,[1-7])*)?$",
+            message = "Los días de despacho deben indicarse como números del 1 al 7 separados por coma (ej. 1,3,5)."
+        )
+        String deliveryDaysOfWeek,
+
+        @Size(max = 2000)
+        String bankTransferInfo
     ) {}
 
     public record CategoryResponse(

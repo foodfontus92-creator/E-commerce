@@ -71,6 +71,15 @@ type AdminTab =
   | 'settings';
 
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+const DELIVERY_WEEKDAYS = [
+  { code: '1', label: 'Lun' },
+  { code: '2', label: 'Mar' },
+  { code: '3', label: 'Mié' },
+  { code: '4', label: 'Jue' },
+  { code: '5', label: 'Vie' },
+  { code: '6', label: 'Sáb' },
+  { code: '7', label: 'Dom' },
+] as const;
 
 interface VariantDraft {
   priceClp: string;
@@ -147,6 +156,9 @@ export function AdminPage() {
     heroTitle: '',
     heroSubtitle: '',
     heroImageUrl: '',
+    deliveryDaysLabel: 'Lun / Mié / Vie',
+    deliveryDaysOfWeek: '1,3,5',
+    bankTransferInfo: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -223,6 +235,9 @@ export function AdminPage() {
         heroTitle: st.heroTitle ?? '',
         heroSubtitle: st.heroSubtitle ?? '',
         heroImageUrl: st.heroImageUrl ?? '',
+        deliveryDaysLabel: st.deliveryDaysLabel ?? 'Lun / Mié / Vie',
+        deliveryDaysOfWeek: st.deliveryDaysOfWeek ?? '1,3,5',
+        bankTransferInfo: st.bankTransferInfo ?? '',
       });
 
       setError(null);
@@ -525,9 +540,34 @@ export function AdminPage() {
     }
   };
 
+  const handleToggleDeliveryDay = (dayCode: string) => {
+    const current = new Set(
+      (settingsForm.deliveryDaysOfWeek || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => /^[1-7]$/.test(s))
+    );
+    if (current.has(dayCode)) {
+      if (current.size <= 1) {
+        setError('Debes mantener al menos un día activo de reparto.');
+        return;
+      }
+      current.delete(dayCode);
+    } else {
+      current.add(dayCode);
+    }
+    const nextCsv = Array.from(current).sort((a, b) => Number(a) - Number(b)).join(',');
+    setSettingsForm((prev) => ({ ...prev, deliveryDaysOfWeek: nextCsv }));
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!settingsForm.deliveryDaysOfWeek?.trim()) {
+      setError('Debes seleccionar al menos un día activo de reparto.');
+      return;
+    }
+
     const payload: UpdateStoreSettingsPayload = {
       name: settingsForm.name?.trim(),
       whatsappNumber: settingsForm.whatsappNumber?.trim(),
@@ -537,6 +577,9 @@ export function AdminPage() {
       heroTitle: settingsForm.heroTitle?.trim(),
       heroSubtitle: settingsForm.heroSubtitle?.trim(),
       heroImageUrl: settingsForm.heroImageUrl?.trim(),
+      deliveryDaysLabel: settingsForm.deliveryDaysLabel?.trim(),
+      deliveryDaysOfWeek: settingsForm.deliveryDaysOfWeek?.trim(),
+      bankTransferInfo: settingsForm.bankTransferInfo ?? '',
     };
     if (settingsForm.primaryColor && HEX_COLOR_REGEX.test(settingsForm.primaryColor.trim())) {
       payload.primaryColor = settingsForm.primaryColor.trim();
@@ -544,9 +587,9 @@ export function AdminPage() {
 
     setSavingSettings(true);
     try {
-      await api.patch<StoreSettings>('/admin/store-settings', payload);
+      await api.put<StoreSettings>('/admin/tenant/settings', payload);
       await fetchStorefrontConfig();
-      notify('Datos y branding de la tienda actualizados.');
+      notify('Datos, días de despacho y cuenta bancaria actualizados.');
       await loadAll();
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudieron guardar los datos de la tienda.'));
@@ -1541,6 +1584,78 @@ export function AdminPage() {
                       }))
                     }
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Días de despacho (etiqueta portada)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    placeholder="Ej: Lun / Mié / Vie"
+                    value={settingsForm.deliveryDaysLabel ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        deliveryDaysLabel: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <span className="block text-xs font-bold text-slate-700">
+                    Días activos de reparto
+                  </span>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {DELIVERY_WEEKDAYS.map((day) => {
+                      const activeSet = new Set(
+                        (settingsForm.deliveryDaysOfWeek ?? '1,3,5')
+                          .split(',')
+                          .map((s) => s.trim())
+                      );
+                      const checked = activeSet.has(day.code);
+                      return (
+                        <label
+                          key={day.code}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                            checked
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleDeliveryDay(day.code)}
+                            className="h-3.5 w-3.5 accent-emerald-600"
+                          />
+                          <span>{day.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Datos bancarios para transferencia
+                  </label>
+                  <textarea
+                    rows={4}
+                    maxLength={2000}
+                    placeholder={'Banco de Chile\nCuenta Corriente 00-123-45678-09\nTitular: Tu Tienda SpA\nRUT: 77.123.456-7\nCorreo: pagos@tutienda.cl'}
+                    value={settingsForm.bankTransferInfo ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        bankTransferInfo: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs"
                   />
                 </div>
               </div>

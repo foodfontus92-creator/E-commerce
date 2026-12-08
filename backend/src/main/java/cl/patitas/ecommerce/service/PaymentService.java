@@ -463,7 +463,10 @@ public class PaymentService {
             ? tenant.getWebpayApiKey()
             : webpayProperties.apiKey();
         IntegrationType env = hasText(tenant.getWebpayEnv())
-            ? ("LIVE".equalsIgnoreCase(tenant.getWebpayEnv()) ? IntegrationType.LIVE : IntegrationType.TEST)
+            ? (("LIVE".equalsIgnoreCase(tenant.getWebpayEnv())
+                    || "PRODUCTION".equalsIgnoreCase(tenant.getWebpayEnv()))
+                ? IntegrationType.LIVE
+                : IntegrationType.TEST)
             : webpayProperties.integrationType();
 
         return new WebpayCredentials(commerceCode, apiKey, env);

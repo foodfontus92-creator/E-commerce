@@ -28,7 +28,15 @@ public final class TenantDtos {
         String heroTitle,
         String heroSubtitle,
         String heroImageUrl,
-        boolean allowClientAdmin
+        boolean allowClientAdmin,
+        boolean webpayEnabled,
+        int shippingCostClp,
+        int freeShippingThresholdClp,
+        String deliveryTimeWindow,
+        String pickupAddress,
+        String deliveryDaysLabel,
+        String deliveryDaysOfWeek,
+        String bankTransferInfo
     ) {}
 
     public record PlatformDemoTenantResponse(
@@ -64,6 +72,9 @@ public final class TenantDtos {
         Integer graceDays,
         long productCount,
         long orderCount,
+        String deliveryDaysLabel,
+        String deliveryDaysOfWeek,
+        String bankTransferInfo,
         OffsetDateTime createdAt
     ) {}
 
@@ -207,7 +218,20 @@ public final class TenantDtos {
         String webpayApiKey,
 
         @Pattern(regexp = "^(TEST|LIVE)$", message = "webpayEnv debe ser TEST o LIVE.")
-        String webpayEnv
+        String webpayEnv,
+
+        @Size(max = 120)
+        String deliveryDaysLabel,
+
+        @Size(max = 30)
+        @Pattern(
+            regexp = "^([1-7](,[1-7])*)?$",
+            message = "Los días de despacho deben indicarse como números del 1 al 7 separados por coma (ej. 1,3,5)."
+        )
+        String deliveryDaysOfWeek,
+
+        @Size(max = 2000)
+        String bankTransferInfo
     ) {}
 
     public record UpdateTenantStatusRequest(

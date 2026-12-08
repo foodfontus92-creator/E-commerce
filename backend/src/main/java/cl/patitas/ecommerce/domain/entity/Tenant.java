@@ -85,6 +85,15 @@ public class Tenant {
     @Column(name = "allow_client_admin", nullable = false)
     private boolean allowClientAdmin = true;
 
+    @Column(name = "delivery_days_label", length = 120)
+    private String deliveryDaysLabel;
+
+    @Column(name = "delivery_days_of_week", length = 30)
+    private String deliveryDaysOfWeek;
+
+    @Column(name = "bank_transfer_info", columnDefinition = "TEXT")
+    private String bankTransferInfo;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -170,6 +179,15 @@ public class Tenant {
 
     public boolean isAllowClientAdmin() { return allowClientAdmin; }
     public void setAllowClientAdmin(boolean allowClientAdmin) { this.allowClientAdmin = allowClientAdmin; }
+
+    public String getDeliveryDaysLabel() { return deliveryDaysLabel; }
+    public void setDeliveryDaysLabel(String deliveryDaysLabel) { this.deliveryDaysLabel = deliveryDaysLabel; }
+
+    public String getDeliveryDaysOfWeek() { return deliveryDaysOfWeek; }
+    public void setDeliveryDaysOfWeek(String deliveryDaysOfWeek) { this.deliveryDaysOfWeek = deliveryDaysOfWeek; }
+
+    public String getBankTransferInfo() { return bankTransferInfo; }
+    public void setBankTransferInfo(String bankTransferInfo) { this.bankTransferInfo = bankTransferInfo; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
 

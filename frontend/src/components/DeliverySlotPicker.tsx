@@ -6,12 +6,32 @@ import type { DeliverySlotsResponse } from '../types/api';
 interface DeliverySlotPickerProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  deliveryDaysOfWeek?: string;
 }
 
-export function DeliverySlotPicker({ selectedDate, onSelectDate }: DeliverySlotPickerProps) {
+function getIsoDayOfWeekFromIsoDate(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return utcDay === 0 ? 7 : utcDay;
+}
+
+export function DeliverySlotPicker({
+  selectedDate,
+  onSelectDate,
+  deliveryDaysOfWeek,
+}: DeliverySlotPickerProps) {
   const [data, setData] = useState<DeliverySlotsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  const allowedDays = deliveryDaysOfWeek
+    ? new Set(
+        deliveryDaysOfWeek
+          .split(',')
+          .map((d) => Number(d.trim()))
+          .filter((d) => d >= 1 && d <= 7)
+      )
+    : null;
 
   useEffect(() => {
     let active = true;
@@ -20,10 +40,18 @@ export function DeliverySlotPicker({ selectedDate, onSelectDate }: DeliverySlotP
       .get<DeliverySlotsResponse>('/delivery-slots')
       .then((res) => {
         if (!active) return;
-        setData(res.data);
+        const filteredSlots =
+          allowedDays && allowedDays.size > 0
+            ? res.data.slots.filter((s) => allowedDays.has(getIsoDayOfWeekFromIsoDate(s.date)))
+            : res.data.slots;
+        const normalizedData: DeliverySlotsResponse = {
+          ...res.data,
+          slots: filteredSlots,
+        };
+        setData(normalizedData);
         setError(null);
-        const firstAvailable = res.data.slots.find((s) => s.remainingSlots > 0);
-        if (firstAvailable && !res.data.slots.some((s) => s.date === selectedDate)) {
+        const firstAvailable = filteredSlots.find((s) => s.remainingSlots > 0);
+        if (firstAvailable && !filteredSlots.some((s) => s.date === selectedDate)) {
           onSelectDate(firstAvailable.date);
         }
       })
@@ -36,7 +64,7 @@ export function DeliverySlotPicker({ selectedDate, onSelectDate }: DeliverySlotP
     return () => {
       active = false;
     };
-  }, [onSelectDate, selectedDate]);
+  }, [onSelectDate, selectedDate, deliveryDaysOfWeek]);
 
   if (loading) {
     return (

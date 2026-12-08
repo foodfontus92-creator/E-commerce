@@ -302,6 +302,14 @@ export interface StorefrontConfig {
   heroSubtitle: string | null;
   heroImageUrl: string | null;
   allowClientAdmin: boolean;
+  webpayEnabled: boolean;
+  shippingCostClp: number;
+  freeShippingThresholdClp: number;
+  deliveryTimeWindow: string;
+  pickupAddress: string;
+  deliveryDaysLabel: string;
+  deliveryDaysOfWeek: string;
+  bankTransferInfo: string | null;
 }
 
 export interface PlatformDemoTenant {
@@ -337,6 +345,9 @@ export interface TenantSummary {
   graceDays: number;
   productCount: number;
   orderCount: number;
+  deliveryDaysLabel?: string | null;
+  deliveryDaysOfWeek?: string | null;
+  bankTransferInfo?: string | null;
   createdAt: string;
 }
 
@@ -398,6 +409,9 @@ export interface UpdateTenantPayload {
   webpayCommerceCode?: string;
   webpayApiKey?: string;
   webpayEnv?: WebpayEnv;
+  deliveryDaysLabel?: string;
+  deliveryDaysOfWeek?: string;
+  bankTransferInfo?: string;
 }
 
 export interface UpdateTenantStatusPayload {
@@ -457,6 +471,9 @@ export interface StoreSettings {
   heroTitle: string | null;
   heroSubtitle: string | null;
   heroImageUrl: string | null;
+  deliveryDaysLabel: string | null;
+  deliveryDaysOfWeek: string | null;
+  bankTransferInfo: string | null;
 }
 
 export interface UpdateStoreSettingsPayload {
@@ -469,6 +486,9 @@ export interface UpdateStoreSettingsPayload {
   heroTitle?: string;
   heroSubtitle?: string;
   heroImageUrl?: string;
+  deliveryDaysLabel?: string;
+  deliveryDaysOfWeek?: string;
+  bankTransferInfo?: string;
 }
 
 export interface CategoryItem {

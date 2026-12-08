@@ -46,6 +46,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const heroImageUrl = useTenantStore((s) => s.heroImageUrl);
   const primaryColor = useTenantStore((s) => s.primaryColor);
   const whatsappNumber = useTenantStore((s) => s.whatsappNumber);
+  const deliveryDaysLabel = useTenantStore((s) => s.deliveryDaysLabel);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -230,7 +231,9 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
                     </div>
                   )}
                   <div>
-                    <strong className="block text-lg font-extrabold text-white">Lun / Mié / Vie</strong>
+                    <strong className="block text-lg font-extrabold text-white">
+                      {deliveryDaysLabel || 'Lun / Mié / Vie'}
+                    </strong>
                     <span>Despacho programado</span>
                   </div>
                 </div>

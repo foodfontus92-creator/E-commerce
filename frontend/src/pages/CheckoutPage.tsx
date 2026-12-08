@@ -28,6 +28,7 @@ import {
 } from '../data/chileLocations';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
 import { canPurchaseWithRole } from '../lib/roles';
 import { DeliverySlotPicker } from '../components/DeliverySlotPicker';
 import type {
@@ -55,6 +56,14 @@ export function CheckoutPage() {
   const clearCart = useCartStore((s) => s.clearCart);
   const user = useAuthStore((s) => s.user);
   const authInitialized = useAuthStore((s) => s.initialized);
+  const webpayEnabled = useTenantStore((s) => s.webpayEnabled);
+  const storeShippingCostClp = useTenantStore((s) => s.shippingCostClp);
+  const freeShippingThresholdClp = useTenantStore((s) => s.freeShippingThresholdClp);
+  const deliveryTimeWindow = useTenantStore((s) => s.deliveryTimeWindow);
+  const pickupAddress = useTenantStore((s) => s.pickupAddress);
+  const deliveryDaysLabel = useTenantStore((s) => s.deliveryDaysLabel);
+  const deliveryDaysOfWeek = useTenantStore((s) => s.deliveryDaysOfWeek);
+  const bankTransferInfo = useTenantStore((s) => s.bankTransferInfo);
 
   const [customerName, setCustomerName] = useState(user?.fullName ?? '');
   const [customerEmail, setCustomerEmail] = useState(user?.email ?? '');
@@ -65,7 +74,9 @@ export function CheckoutPage() {
   const [commune, setCommune] = useState(() => user?.commune ?? 'Providencia');
   const [scheduledDeliveryDate, setScheduledDeliveryDate] = useState('');
   const [pickupDate, setPickupDate] = useState(todaySantiagoIso());
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('WEBPAY_PLUS');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+    webpayEnabled ? 'WEBPAY_PLUS' : 'BANK_TRANSFER'
+  );
   const [walletProvider, setWalletProvider] = useState('MACH');
   const [transferReceiptUrl, setTransferReceiptUrl] = useState('');
   const [bankDetails, setBankDetails] = useState<BankDetailsResponse | null>(null);
@@ -82,6 +93,12 @@ export function CheckoutPage() {
 
   const [cartValidation, setCartValidation] = useState<CartValidationResponse | null>(null);
   const [validatingCart, setValidatingCart] = useState(false);
+
+  useEffect(() => {
+    if (!webpayEnabled && paymentMethod === 'WEBPAY_PLUS') {
+      setPaymentMethod('BANK_TRANSFER');
+    }
+  }, [webpayEnabled, paymentMethod]);
 
   useEffect(() => {
     api
@@ -131,9 +148,9 @@ export function CheckoutPage() {
   const discountedSubtotalClp = Math.max(0, displaySubtotalClp - couponDiscountClp);
   const effectiveShippingClp = cartValidation
     ? cartValidation.shippingCostClp
-    : isStorePickup || discountedSubtotalClp >= 45000
+    : isStorePickup || discountedSubtotalClp >= freeShippingThresholdClp
     ? 0
-    : totals.shippingCostClp;
+    : storeShippingCostClp;
   const finalTotalClp = cartValidation
     ? cartValidation.totalClp
     : discountedSubtotalClp + effectiveShippingClp;
@@ -198,16 +215,19 @@ export function CheckoutPage() {
   }
 
   const handleCopyBankData = async () => {
-    if (!bankDetails) return;
-    const text = [
-      `Banco: ${bankDetails.bankName}`,
-      `Tipo: ${bankDetails.accountType}`,
-      `N° Cuenta: ${bankDetails.accountNumber}`,
-      `Titular: ${bankDetails.accountHolder}`,
-      `RUT: ${bankDetails.accountRut}`,
-      `Correo: ${bankDetails.accountEmail}`,
-      `Monto: ${formatClp(finalTotalClp)}`,
-    ].join('\n');
+    const customInfo = bankTransferInfo?.trim();
+    if (!customInfo && !bankDetails) return;
+    const text = customInfo
+      ? `${customInfo}\nMonto: ${formatClp(finalTotalClp)}`
+      : [
+          `Banco: ${bankDetails!.bankName}`,
+          `Tipo: ${bankDetails!.accountType}`,
+          `N° Cuenta: ${bankDetails!.accountNumber}`,
+          `Titular: ${bankDetails!.accountHolder}`,
+          `RUT: ${bankDetails!.accountRut}`,
+          `Correo: ${bankDetails!.accountEmail}`,
+          `Monto: ${formatClp(finalTotalClp)}`,
+        ].join('\n');
     await navigator.clipboard.writeText(text);
     setCopiedBank(true);
     setTimeout(() => setCopiedBank(false), 2000);
@@ -389,7 +409,7 @@ export function CheckoutPage() {
                 <div>
                   <span className="block text-sm font-extrabold">Despacho a domicilio</span>
                   <span className="block text-xs text-ink/65">
-                    Lun / Mié / Vie · 10:00–18:00
+                    {deliveryDaysLabel || 'Lun / Mié / Vie'} · {deliveryTimeWindow} hrs
                   </span>
                 </div>
               </button>
@@ -407,11 +427,16 @@ export function CheckoutPage() {
                 <div>
                   <span className="block text-sm font-extrabold">Retiro en tienda ($0)</span>
                   <span className="block text-xs text-ink/65">
-                    Av. Providencia 1840 · Cualquier día
+                    {pickupAddress}
                   </span>
                 </div>
               </button>
             </div>
+
+            <p className="mt-3 rounded-xl bg-oat px-3.5 py-2 text-[11px] font-semibold text-ink/75">
+              Tarifa despacho a domicilio: <strong>{formatClp(storeShippingCostClp)}</strong> · Envío
+              gratis desde <strong>{formatClp(freeShippingThresholdClp)}</strong>.
+            </p>
 
             {!isStorePickup ? (
               <div className="mt-5 space-y-4">
@@ -470,13 +495,14 @@ export function CheckoutPage() {
                   <DeliverySlotPicker
                     selectedDate={scheduledDeliveryDate}
                     onSelectDate={setScheduledDeliveryDate}
+                    deliveryDaysOfWeek={deliveryDaysOfWeek}
                   />
                 </div>
               </div>
             ) : (
               <div className="mt-5 rounded-2xl border border-sage-200 bg-oat p-4">
                 <label className="block text-xs font-bold text-ink/75">
-                  Fecha estimada de retiro en Av. Providencia 1840 (10:00 - 19:00 hrs)
+                  Fecha estimada de retiro en {pickupAddress} (10:00 - 19:00 hrs)
                 </label>
                 <input
                   required
@@ -496,16 +522,20 @@ export function CheckoutPage() {
 
             <div className="mt-4 space-y-2.5">
               {[
-                {
-                  id: 'WEBPAY_PLUS' as PaymentMethod,
-                  title: 'Webpay Plus (Transbank)',
-                  desc: 'Tarjetas de Débito (Redcompra), Crédito y Prepago en cuotas.',
-                  icon: CreditCard,
-                },
+                ...(webpayEnabled
+                  ? [
+                      {
+                        id: 'WEBPAY_PLUS' as PaymentMethod,
+                        title: 'Webpay Plus (Transbank)',
+                        desc: 'Tarjetas de Débito (Redcompra), Crédito y Prepago en cuotas.',
+                        icon: CreditCard,
+                      },
+                    ]
+                  : []),
                 {
                   id: 'BANK_TRANSFER' as PaymentMethod,
                   title: 'Transferencia Bancaria Directa',
-                  desc: 'Transfiere a nuestra cuenta y sube el comprobante para verificación.',
+                  desc: 'Transfiere a nuestra cuenta y adjunta el comprobante para verificación.',
                   icon: Landmark,
                 },
                 {
@@ -560,7 +590,7 @@ export function CheckoutPage() {
               })}
             </div>
 
-            {paymentMethod === 'BANK_TRANSFER' && bankDetails && (
+            {paymentMethod === 'BANK_TRANSFER' && (Boolean(bankTransferInfo?.trim()) || bankDetails) && (
               <div className="mt-4 rounded-2xl border border-sage-200 bg-sage-50 p-4 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-extrabold text-sage-700">
@@ -575,20 +605,32 @@ export function CheckoutPage() {
                     <span>{copiedBank ? 'Copiado' : 'Copiar datos'}</span>
                   </button>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-ink/80">
-                  <dt className="font-semibold">Banco:</dt>
-                  <dd>{bankDetails.bankName}</dd>
-                  <dt className="font-semibold">Tipo:</dt>
-                  <dd>{bankDetails.accountType}</dd>
-                  <dt className="font-semibold">N° Cuenta:</dt>
-                  <dd className="font-mono font-bold">{bankDetails.accountNumber}</dd>
-                  <dt className="font-semibold">Titular / RUT:</dt>
-                  <dd>
-                    {bankDetails.accountHolder} ({bankDetails.accountRut})
-                  </dd>
-                  <dt className="font-semibold">Email aviso:</dt>
-                  <dd>{bankDetails.accountEmail}</dd>
-                </dl>
+                {bankTransferInfo?.trim() ? (
+                  <div className="mt-3 whitespace-pre-line rounded-xl bg-white/90 px-3.5 py-2.5 font-mono text-xs text-ink/85">
+                    {bankTransferInfo}
+                  </div>
+                ) : (
+                  bankDetails && (
+                    <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-ink/80">
+                      <dt className="font-semibold">Banco:</dt>
+                      <dd>{bankDetails.bankName}</dd>
+                      <dt className="font-semibold">Tipo:</dt>
+                      <dd>{bankDetails.accountType}</dd>
+                      <dt className="font-semibold">N° Cuenta:</dt>
+                      <dd className="font-mono font-bold">{bankDetails.accountNumber}</dd>
+                      <dt className="font-semibold">Titular / RUT:</dt>
+                      <dd>
+                        {bankDetails.accountHolder} ({bankDetails.accountRut})
+                      </dd>
+                      <dt className="font-semibold">Email aviso:</dt>
+                      <dd>{bankDetails.accountEmail}</dd>
+                    </dl>
+                  )
+                )}
+                <p className="mt-3 rounded-xl bg-white/80 px-3 py-2 text-[11px] font-semibold text-ink/75">
+                  El pedido quedará reservado sujeto a verificación de la transferencia por el
+                  administrador de la tienda.
+                </p>
                 <div className="mt-3">
                   <label className="block font-bold text-ink/75">
                     Enlace o N° de comprobante (opcional, también puedes subirlo después)

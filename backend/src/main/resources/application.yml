@@ -70,14 +70,14 @@ app:
     max-daily-slots: ${DELIVERY_MAX_DAILY_SLOTS:30}
     free-shipping-threshold-clp: ${FREE_SHIPPING_THRESHOLD_CLP:45000}
     shipping-cost-clp: ${SHIPPING_COST_CLP:3990}
-    time-window: "10:00 - 18:00"
+    time-window: "${DELIVERY_TIME_WINDOW:10:00 - 18:00}"
   store:
-    name: "Patitas & Nutrición SpA"
+    name: "${STORE_NAME:Patitas & Nutrición SpA}"
     whatsapp: ${STORE_WHATSAPP:+56987654321}
-    pickup-address: "Av. Providencia 1840, Local 4, Providencia, Santiago"
-    bank-name: "Banco de Chile"
-    account-type: "Cuenta Corriente"
-    account-number: "00-123-45678-09"
-    account-holder: "Patitas y Nutrición SpA"
-    account-rut: "77.456.789-2"
-    account-email: "pagos@patitascl.cl"
+    pickup-address: "${STORE_PICKUP_ADDRESS:Av. Providencia 1840, Local 4, Providencia, Santiago}"
+    bank-name: "${STORE_BANK_NAME:Banco de Chile}"
+    account-type: "${STORE_ACCOUNT_TYPE:Cuenta Corriente}"
+    account-number: "${STORE_ACCOUNT_NUMBER:00-123-45678-09}"
+    account-holder: "${STORE_ACCOUNT_HOLDER:Patitas y Nutrición SpA}"
+    account-rut: "${STORE_ACCOUNT_RUT:77.456.789-2}"
+    account-email: "${STORE_ACCOUNT_EMAIL:pagos@patitascl.cl}"

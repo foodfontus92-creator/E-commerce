@@ -113,6 +113,12 @@ class SecurityHardeningIntegrationTest {
             return tenantRepository.save(t);
         });
         patitasTenantId = patitas.getId();
+        patitas.setWebpayEnv("TEST");
+        patitas.setWebpayCommerceCode(null);
+        patitas.setDeliveryDaysLabel(null);
+        patitas.setDeliveryDaysOfWeek(null);
+        patitas.setBankTransferInfo(null);
+        tenantRepository.save(patitas);
 
         customerA = saveUser("Cliente A", "a@test.cl", "ClienteStrong2026!", Role.ROLE_CUSTOMER);
         customerB = saveUser("Cliente B", "b@test.cl", "ClienteStrong2026!", Role.ROLE_CUSTOMER);
@@ -1161,5 +1167,71 @@ class SecurityHardeningIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.deleted").value(false))
             .andExpect(jsonPath("$.archived").value(true));
+    }
+
+    @Test
+    void exposesWebpayEnabledOnlyWhenTenantHasProductionEnvAndCommerceCode() throws Exception {
+        Tenant t = tenantRepository.findById(patitasTenantId).orElseThrow();
+        t.setWebpayEnv("TEST");
+        t.setWebpayCommerceCode(null);
+        tenantRepository.save(t);
+
+        mockMvc.perform(get("/api/v1/public/tenant"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.webpayEnabled").value(false))
+            .andExpect(jsonPath("$.shippingCostClp").value(3990))
+            .andExpect(jsonPath("$.freeShippingThresholdClp").value(45000));
+
+        // PRODUCTION sin código de comercio -> false
+        t.setWebpayEnv("PRODUCTION");
+        t.setWebpayCommerceCode("   ");
+        tenantRepository.save(t);
+
+        mockMvc.perform(get("/api/v1/storefront/config"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.webpayEnabled").value(false));
+
+        // PRODUCTION con código de comercio -> true
+        t.setWebpayCommerceCode("597012345678");
+        tenantRepository.save(t);
+
+        mockMvc.perform(get("/api/v1/public/tenant"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.webpayEnabled").value(true));
+    }
+
+    @Test
+    void updatesTenantDeliveryDaysAndBankTransferInfoAndFiltersDeliverySlots() throws Exception {
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+
+        // Fixed clock en SecurityHardeningIntegrationTest: Lunes 2026-05-04 10:00 America/Santiago
+        // Cambiamos días de despacho a Martes (2) y Jueves (4)
+        mockMvc.perform(put("/api/v1/admin/tenant/settings")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "deliveryDaysLabel": "Mar / Jue",
+                      "deliveryDaysOfWeek": "4,2",
+                      "bankTransferInfo": "Banco Estado\\nCuenta RUT 12345678-9\\npagos@tiendatest.cl"
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryDaysLabel").value("Mar / Jue"))
+            .andExpect(jsonPath("$.deliveryDaysOfWeek").value("2,4"))
+            .andExpect(jsonPath("$.bankTransferInfo", containsString("Banco Estado")));
+
+        // Endpoint público refleja la nueva configuración
+        mockMvc.perform(get("/api/v1/public/tenant"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryDaysLabel").value("Mar / Jue"))
+            .andExpect(jsonPath("$.deliveryDaysOfWeek").value("2,4"))
+            .andExpect(jsonPath("$.bankTransferInfo", containsString("Cuenta RUT 12345678-9")));
+
+        // Los cupos disponibles solo deben incluir Martes (2026-05-05) y Jueves (2026-05-07), etc.
+        mockMvc.perform(get("/api/v1/delivery-slots"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slots[0].date").value("2026-05-05"))
+            .andExpect(jsonPath("$.slots[1].date").value("2026-05-07"));
     }
 }

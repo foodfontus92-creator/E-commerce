@@ -1153,6 +1153,16 @@ public class AdminDispatchService {
         if (request.heroImageUrl() != null) {
             t.setHeroImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.heroImageUrl()));
         }
+        if (request.deliveryDaysLabel() != null) {
+            String clean = inputSanitizer.sanitizePlainText(request.deliveryDaysLabel());
+            t.setDeliveryDaysLabel(clean.isBlank() ? null : clean);
+        }
+        if (request.deliveryDaysOfWeek() != null) {
+            t.setDeliveryDaysOfWeek(TenantService.normalizeDeliveryDaysOfWeek(request.deliveryDaysOfWeek()));
+        }
+        if (request.bankTransferInfo() != null) {
+            t.setBankTransferInfo(TenantService.sanitizeMultilinePlainText(inputSanitizer, request.bankTransferInfo()));
+        }
 
         return toStoreSettings(tenantRepository.save(t));
     }
@@ -1253,7 +1263,10 @@ public class AdminDispatchService {
             t.getAnnouncementBar(),
             t.getHeroTitle(),
             t.getHeroSubtitle(),
-            t.getHeroImageUrl()
+            t.getHeroImageUrl(),
+            t.getDeliveryDaysLabel(),
+            t.getDeliveryDaysOfWeek(),
+            t.getBankTransferInfo()
         );
     }
 

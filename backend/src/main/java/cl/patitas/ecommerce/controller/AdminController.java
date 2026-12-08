@@ -259,4 +259,12 @@ public class AdminController {
     ) {
         return ResponseEntity.ok(adminDispatchService.updateStoreSettings(request));
     }
+
+    @PutMapping("/tenant/settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreSettingsResponse> putTenantSettings(
+        @Valid @RequestBody UpdateStoreSettingsRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateStoreSettings(request));
+    }
 }

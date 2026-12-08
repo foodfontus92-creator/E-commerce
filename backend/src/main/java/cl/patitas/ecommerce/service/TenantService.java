@@ -1,5 +1,7 @@
 package cl.patitas.ecommerce.service;
 
+import cl.patitas.ecommerce.config.DeliveryProperties;
+import cl.patitas.ecommerce.config.StoreProperties;
 import cl.patitas.ecommerce.domain.entity.Tenant;
 import cl.patitas.ecommerce.domain.entity.TenantPayment;
 import cl.patitas.ecommerce.domain.entity.User;
@@ -40,6 +42,8 @@ public class TenantService {
     private final OrderRepository orderRepository;
     private final PasswordEncoder passwordEncoder;
     private final InputSanitizer inputSanitizer;
+    private final DeliveryProperties deliveryProperties;
+    private final StoreProperties storeProperties;
     private final Clock clock;
 
     public TenantService(
@@ -50,6 +54,8 @@ public class TenantService {
         OrderRepository orderRepository,
         PasswordEncoder passwordEncoder,
         InputSanitizer inputSanitizer,
+        DeliveryProperties deliveryProperties,
+        StoreProperties storeProperties,
         Clock clock
     ) {
         this.tenantRepository = tenantRepository;
@@ -59,7 +65,18 @@ public class TenantService {
         this.orderRepository = orderRepository;
         this.passwordEncoder = passwordEncoder;
         this.inputSanitizer = inputSanitizer;
+        this.deliveryProperties = deliveryProperties;
+        this.storeProperties = storeProperties;
         this.clock = clock;
+    }
+
+    public boolean isWebpayEnabled(Tenant tenant) {
+        if (tenant == null) {
+            return false;
+        }
+        String env = tenant.getWebpayEnv();
+        boolean isProd = "PRODUCTION".equalsIgnoreCase(env) || "LIVE".equalsIgnoreCase(env);
+        return isProd && hasText(tenant.getWebpayCommerceCode());
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +96,15 @@ public class TenantService {
             tenant.getHeroTitle(),
             tenant.getHeroSubtitle(),
             tenant.getHeroImageUrl(),
-            tenant.isAllowClientAdmin()
+            tenant.isAllowClientAdmin(),
+            isWebpayEnabled(tenant),
+            deliveryProperties.shippingCostClp(),
+            deliveryProperties.freeShippingThresholdClp(),
+            deliveryProperties.timeWindow(),
+            storeProperties.pickupAddress(),
+            hasText(tenant.getDeliveryDaysLabel()) ? tenant.getDeliveryDaysLabel() : "Lun / Mié / Vie",
+            hasText(tenant.getDeliveryDaysOfWeek()) ? tenant.getDeliveryDaysOfWeek() : "1,3,5",
+            tenant.getBankTransferInfo()
         );
     }
 
@@ -293,6 +318,16 @@ public class TenantService {
         if (hasText(request.webpayEnv())) {
             tenant.setWebpayEnv(request.webpayEnv().trim().toUpperCase(Locale.ROOT));
         }
+        if (request.deliveryDaysLabel() != null) {
+            String cleanLabel = inputSanitizer.sanitizePlainText(request.deliveryDaysLabel());
+            tenant.setDeliveryDaysLabel(cleanLabel.isBlank() ? null : cleanLabel);
+        }
+        if (request.deliveryDaysOfWeek() != null) {
+            tenant.setDeliveryDaysOfWeek(normalizeDeliveryDaysOfWeek(request.deliveryDaysOfWeek()));
+        }
+        if (request.bankTransferInfo() != null) {
+            tenant.setBankTransferInfo(sanitizeMultilinePlainText(inputSanitizer, request.bankTransferInfo()));
+        }
 
         Tenant saved = tenantRepository.save(tenant);
         return toSummary(
@@ -413,8 +448,55 @@ public class TenantService {
             t.getGraceDays(),
             productCount,
             orderCount,
+            t.getDeliveryDaysLabel(),
+            t.getDeliveryDaysOfWeek(),
+            t.getBankTransferInfo(),
             t.getCreatedAt()
         );
+    }
+
+    public static String normalizeDeliveryDaysOfWeek(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        java.util.TreeSet<Integer> sorted = new java.util.TreeSet<>();
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty()) continue;
+            int day;
+            try {
+                day = Integer.parseInt(trimmed);
+            } catch (NumberFormatException ex) {
+                throw new BusinessValidationException("Días de reparto inválidos: usa números del 1 (Lun) al 7 (Dom).");
+            }
+            if (day < 1 || day > 7) {
+                throw new BusinessValidationException("Días de reparto inválidos: usa números del 1 (Lun) al 7 (Dom).");
+            }
+            sorted.add(day);
+        }
+        if (sorted.isEmpty()) {
+            throw new BusinessValidationException("Debes seleccionar al menos un día activo de reparto.");
+        }
+        return sorted.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    public static String sanitizeMultilinePlainText(InputSanitizer sanitizer, String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String normalized = raw.replace("\r\n", "\n").replace("\r", "\n");
+        StringBuilder sb = new StringBuilder();
+        for (String line : normalized.split("\n", -1)) {
+            if (!sb.isEmpty()) {
+                sb.append('\n');
+            }
+            String clean = sanitizer.sanitizePlainText(line);
+            if (clean != null) {
+                sb.append(clean);
+            }
+        }
+        String result = sb.toString().trim();
+        return result.isBlank() ? null : result;
     }
 
     private Map<Long, Long> toCountMap(List<Object[]> rows) {

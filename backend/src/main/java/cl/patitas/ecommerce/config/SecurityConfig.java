@@ -104,7 +104,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/delivery-slots/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/storefront/config").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/storefront/config", "/api/v1/public/tenant").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/platform/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/coupons/validate").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/orders/cart/validate").permitAll()
