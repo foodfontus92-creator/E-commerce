@@ -51,6 +51,14 @@ function applyThemePrimaryColor(color: string) {
   }
 }
 
+function applyFavicon(logoUrl: string | null) {
+  if (typeof document === 'undefined' || !logoUrl) return;
+  const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (iconEl) {
+    iconEl.href = logoUrl;
+  }
+}
+
 export const useTenantStore = create<TenantState>()((set) => {
   const initialSlug = resolveTenantSlug();
   return {
@@ -92,12 +100,14 @@ export const useTenantStore = create<TenantState>()((set) => {
       applyThemePrimaryColor(primaryColor);
 
       const effectiveSlug = data.slug || activeSlug;
+      const resolvedLogoUrl = resolveDefaultLogoUrl(effectiveSlug, data.logoUrl);
+      applyFavicon(resolvedLogoUrl);
       set({
         slug: effectiveSlug,
         name: data.name,
         whatsappNumber: data.whatsappNumber,
         primaryColor,
-        logoUrl: resolveDefaultLogoUrl(effectiveSlug, data.logoUrl),
+        logoUrl: resolvedLogoUrl,
         tagline: data.tagline,
         announcementBar: data.announcementBar,
         heroTitle: data.heroTitle,

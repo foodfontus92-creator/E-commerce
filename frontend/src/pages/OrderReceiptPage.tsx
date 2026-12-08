@@ -105,11 +105,13 @@ export function OrderReceiptPage() {
         <header className="flex flex-wrap items-start justify-between gap-6 border-b border-slate-200 pb-6">
           <div className="flex items-center gap-3.5">
             {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={storeName}
-                className="h-12 w-12 rounded-2xl border border-slate-200 object-cover"
-              />
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <img
+                  src={logoUrl}
+                  alt={storeName}
+                  className="h-full w-full object-contain"
+                />
+              </div>
             ) : (
               <div
                 className="flex h-12 w-12 items-center justify-center rounded-2xl text-sm font-extrabold text-white"

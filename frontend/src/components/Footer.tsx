@@ -19,11 +19,13 @@ export function Footer() {
         <div>
           <div className="flex items-center gap-2.5">
             {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={storeName}
-                className="h-8 w-8 rounded-xl border border-sage-200 bg-white object-contain p-0.5"
-              />
+              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-sage-200 bg-white shadow-xs">
+                <img
+                  src={logoUrl}
+                  alt={storeName}
+                  className="h-full w-full object-contain"
+                />
+              </div>
             ) : (
               <span
                 className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-extrabold text-white"
