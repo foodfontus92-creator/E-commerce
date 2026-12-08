@@ -484,33 +484,75 @@ public class AdminDispatchService {
         order.setDeliveredAt(now);
         order.setDeliveryConfirmedBy(effectiveConfirmedBy);
 
-        boolean settledOnDelivery = false;
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId())
             .orElse(null);
-        if (tx != null
+        boolean pendingCodCash = tx != null
             && (tx.getPaymentMethod() == PaymentMethod.CASH_ON_DELIVERY
                 || tx.getPaymentMethod() == PaymentMethod.POS_ON_DELIVERY)
-            && tx.getStatus() != PaymentStatus.APPROVED) {
-            tx.setStatus(PaymentStatus.APPROVED);
-            tx.setTransactionDate(now);
-            tx.setAuthorizationCode("COD-" + order.getOrderNumber());
+            && tx.getStatus() != PaymentStatus.APPROVED;
+        if (pendingCodCash && tx.getStatus() != PaymentStatus.PENDING) {
+            tx.setStatus(PaymentStatus.PENDING);
             paymentTransactionRepository.save(tx);
-            settledOnDelivery = true;
         }
 
         Order saved = orderRepository.save(order);
         auditLogService.recordCurrentRequest(
             tenantId,
             effectiveConfirmedBy,
-            "DELIVERY_CONFIRMED_BY_DRIVER",
+            pendingCodCash ? "DELIVERY_CONFIRMED_PENDING_CASH_SETTLEMENT" : "DELIVERY_CONFIRMED_BY_DRIVER",
             "ORDER",
             saved.getOrderNumber(),
-            settledOnDelivery
-                ? "Entrega y cobro en destino confirmados por " + effectiveConfirmedBy
+            pendingCodCash
+                ? "Entrega al cliente confirmada por " + effectiveConfirmedBy
+                    + "; contra entrega de " + order.getTotalClp() + " CLP pendiente de rendir en caja"
                 : "Entrega confirmada en terreno por " + effectiveConfirmedBy
         );
 
         return toDriverDeliveryInfo(saved, storeName);
+    }
+
+    @Transactional
+    public OrderResponse settleCodPayment(UUID orderId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+
+        if (order.getOrderStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessValidationException("No se puede rendir el pago de una orden anulada.");
+        }
+
+        PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada."));
+
+        if (tx.getPaymentMethod() != PaymentMethod.CASH_ON_DELIVERY
+            && tx.getPaymentMethod() != PaymentMethod.POS_ON_DELIVERY) {
+            throw new BusinessValidationException("Este pedido no corresponde a pago contra entrega.");
+        }
+
+        if (tx.getStatus() == PaymentStatus.APPROVED) {
+            return dtoMapper.toOrderResponse(order);
+        }
+
+        tx.setStatus(PaymentStatus.APPROVED);
+        tx.setTransactionDate(OffsetDateTime.now(clock));
+        tx.setAuthorizationCode("COD-" + order.getOrderNumber());
+        paymentTransactionRepository.save(tx);
+
+        if (order.getOrderStatus() == OrderStatus.CREATED) {
+            order.setOrderStatus(OrderStatus.CONFIRMED);
+        }
+
+        Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "COD_PAYMENT_SETTLED_BY_ADMIN",
+            "ORDER",
+            saved.getOrderNumber(),
+            "Rendición contra entrega confirmada en caja por " + tx.getAmountClp() + " CLP"
+        );
+        return dtoMapper.toOrderResponse(saved);
     }
 
     private DriverDeliveryInfoResponse toDriverDeliveryInfo(Order order, String storeName) {

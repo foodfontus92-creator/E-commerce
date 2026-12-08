@@ -62,8 +62,8 @@ export function DriverDeliveryPage() {
       setInfo(data);
       setSuccessMsg(
         info.amountToCollectClp > 0
-          ? '¡Entrega y cobro en destino confirmados correctamente!'
-          : '¡Entrega confirmada correctamente!'
+          ? `¡Entrega al cliente confirmada! Recuerda rendir ${formatClp(info.amountToCollectClp)} en caja.`
+          : '¡Entrega al cliente confirmada correctamente!'
       );
     } catch (err) {
       setError(extractErrorMessage(err, 'No fue posible registrar la confirmación de entrega.'));
@@ -167,6 +167,9 @@ export function DriverDeliveryPage() {
               <p className="mt-1 text-3xl font-extrabold text-amber-200">
                 {formatClp(info.amountToCollectClp)}
               </p>
+              <p className="mt-1 text-[11px] font-semibold text-amber-200/80">
+                Este monto contra entrega se rinde luego en caja.
+              </p>
             </div>
           ) : (
             <div className="mt-3">
@@ -237,6 +240,11 @@ export function DriverDeliveryPage() {
             <p className="mt-2 text-xs text-slate-300">
               Estado de pago: <strong>{PAYMENT_STATUS_LABEL[info.paymentStatus]}</strong>
             </p>
+            {mustCollect && (
+              <p className="mt-3 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200">
+                Dinero contra entrega pendiente de rendición en caja: {formatClp(info.amountToCollectClp)}
+              </p>
+            )}
           </div>
         ) : isCancelled ? (
           <div className="rounded-3xl border border-red-500/40 bg-red-500/10 p-6 text-center text-sm font-bold text-red-200">
@@ -275,16 +283,21 @@ export function DriverDeliveryPage() {
               />
             </div>
 
+            {mustCollect && (
+              <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2.5 text-xs font-bold text-amber-200">
+                Monto contra entrega a cobrar y rendir luego en caja:{' '}
+                <span className="font-extrabold text-amber-100">
+                  {formatClp(info.amountToCollectClp)}
+                </span>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={confirming}
               className="w-full rounded-2xl bg-emerald-500 px-5 py-4 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400 disabled:opacity-60"
             >
-              {confirming
-                ? 'Confirmando en servidor...'
-                : mustCollect
-                ? `Confirmar Entrega y Cobro Recibido (${formatClp(info.amountToCollectClp)})`
-                : 'Confirmar Entrega Completada'}
+              {confirming ? 'Confirmando en servidor...' : 'Confirmar Entrega al Cliente'}
             </button>
           </form>
         )}

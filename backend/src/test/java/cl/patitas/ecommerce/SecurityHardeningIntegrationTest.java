@@ -897,19 +897,41 @@ class SecurityHardeningIntegrationTest {
                 .header("X-Tenant-Slug", "tienda-b"))
             .andExpect(status().isNotFound());
 
-        // Repartidor confirma entrega y cobro recibido -> DELIVERED + APPROVED + audit
+        // Repartidor confirma entrega al cliente -> DELIVERED, pero COD mantiene paymentStatus PENDING por rendir en caja
         mockMvc.perform(post("/api/v1/delivery/" + deliveryToken + "/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"confirmedBy\":\"Carlos Reparto\",\"notes\":\"Entregado en conserjería\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.deliveryStatus").value("DELIVERED"))
             .andExpect(jsonPath("$.orderStatus").value("DELIVERED"))
-            .andExpect(jsonPath("$.paymentStatus").value("APPROVED"))
-            .andExpect(jsonPath("$.amountToCollectClp").value(0))
+            .andExpect(jsonPath("$.paymentStatus").value("PENDING"))
+            .andExpect(jsonPath("$.amountToCollectClp").value(80000))
             .andExpect(jsonPath("$.deliveryConfirmedBy").value("Carlos Reparto"));
 
-        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("DELIVERY_CONFIRMED_BY_DRIVER"))
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("DELIVERY_CONFIRMED_PENDING_CASH_SETTLEMENT"))
             .isNotEmpty();
+
+        // ROLE_OPERATOR no puede confirmar dinero recibido en caja -> 403 Forbidden
+        saveUser("Operador COD", "opcod@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
+        Cookie[] operatorCookies = loginCookies("opcod@test.cl", "OperatorStrong2026!");
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/settle-cod")
+                .cookie(operatorCookies))
+            .andExpect(status().isForbidden());
+
+        // ROLE_ADMIN rinde/confirma dinero recibido -> payment APPROVED + audit COD_PAYMENT_SETTLED_BY_ADMIN
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/settle-cod")
+                .cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.payment.status").value("APPROVED"));
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("COD_PAYMENT_SETTLED_BY_ADMIN"))
+            .isNotEmpty();
+
+        // Al consultar nuevamente la ficha de reparto ya figura pagado y monto por rendir en 0
+        mockMvc.perform(get("/api/v1/delivery/" + deliveryToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paymentStatus").value("APPROVED"))
+            .andExpect(jsonPath("$.amountToCollectClp").value(0));
 
         // Orden ya entregada y pagada queda inmutable contra cancelación -> 400 Bad Request
         mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")

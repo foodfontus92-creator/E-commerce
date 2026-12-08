@@ -332,6 +332,16 @@ export function AdminPage() {
     }
   };
 
+  const handleSettleCod = async (orderId: string) => {
+    try {
+      await api.post(`/admin/orders/${orderId}/settle-cod`);
+      notify('Rendición de dinero contra entrega confirmada en caja.');
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo confirmar la rendición contra entrega.'));
+    }
+  };
+
   const handleStatusChange = async (orderId: string, orderStatus: OrderStatus) => {
     try {
       await api.patch(`/admin/orders/${orderId}/status`, { orderStatus });
@@ -680,7 +690,14 @@ export function AdminPage() {
                   <p className="mt-4 text-xs text-slate-500">Aún no hay pedidos registrados.</p>
                 ) : (
                   <div className="mt-4 divide-y divide-slate-100">
-                    {orders.slice(0, 6).map((o) => (
+                    {orders.slice(0, 6).map((o) => {
+                      const isCodPendingCash =
+                        (o.deliveryStatus === 'DELIVERED' || o.orderStatus === 'DELIVERED') &&
+                        (o.payment?.paymentMethod === 'CASH_ON_DELIVERY' ||
+                          o.payment?.paymentMethod === 'POS_ON_DELIVERY') &&
+                        o.payment?.status === 'PENDING';
+
+                      return (
                       <div
                         key={o.id}
                         className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
@@ -692,6 +709,11 @@ export function AdminPage() {
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
+                          {isCodPendingCash && (
+                            <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
+                              Entregado • Dinero por rendir
+                            </span>
+                          )}
                           <Link
                             to={`/boleta/${o.orderNumber}`}
                             className="rounded-lg border border-slate-200 px-2.5 py-0.5 font-bold text-slate-600 hover:bg-slate-50"
@@ -706,7 +728,8 @@ export function AdminPage() {
                           </span>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -721,6 +744,7 @@ export function AdminPage() {
                 isOperator={isOperator}
                 onApproveTransfer={handleApproveTransfer}
                 onRejectTransfer={handleRejectTransfer}
+                onSettleCod={handleSettleCod}
                 onStatusChange={handleStatusChange}
                 onReload={loadAll}
                 onError={(msg) => setError(msg)}

@@ -44,6 +44,7 @@ interface AdminOrdersPanelProps {
   isOperator?: boolean;
   onApproveTransfer: (orderId: string) => Promise<void>;
   onRejectTransfer: (orderId: string) => Promise<void>;
+  onSettleCod: (orderId: string) => Promise<void>;
   onStatusChange: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (msg: string) => void;
@@ -61,6 +62,7 @@ export function AdminOrdersPanel({
   isOperator = false,
   onApproveTransfer,
   onRejectTransfer,
+  onSettleCod,
   onStatusChange,
   onReload,
   onError,
@@ -68,6 +70,7 @@ export function AdminOrdersPanel({
 }: AdminOrdersPanelProps) {
   const [drafts, setDrafts] = useState<Record<string, DriverDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [settlingCodId, setSettlingCodId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [orderQuery, setOrderQuery] = useState('');
 
@@ -186,6 +189,11 @@ export function AdminOrdersPanel({
         const awaitingTransfer =
           order.payment?.paymentMethod === 'BANK_TRANSFER' &&
           order.payment?.status === 'AWAITING_VERIFICATION';
+        const isCodPendingCash =
+          (order.deliveryStatus === 'DELIVERED' || order.orderStatus === 'DELIVERED') &&
+          (order.payment?.paymentMethod === 'CASH_ON_DELIVERY' ||
+            order.payment?.paymentMethod === 'POS_ON_DELIVERY') &&
+          order.payment?.status === 'PENDING';
         const cancellationLocked =
           order.payment?.status === 'APPROVED' ||
           order.orderStatus === 'PREPARING' ||
@@ -224,6 +232,11 @@ export function AdminOrdersPanel({
                       {PAYMENT_STATUS_LABEL[order.payment.status]}
                     </span>
                   )}
+                  {isCodPendingCash && (
+                    <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
+                      Entregado • Dinero por rendir
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-ink/75">
                   <strong>{order.customerName}</strong> ({order.customerWhatsapp} ·{' '}
@@ -257,6 +270,25 @@ export function AdminOrdersPanel({
                   <Printer className="h-3.5 w-3.5 text-sage-600" />
                   Boleta
                 </Link>
+
+                {!isOperator && isCodPendingCash && (
+                  <button
+                    type="button"
+                    disabled={settlingCodId === order.id}
+                    onClick={async () => {
+                      setSettlingCodId(order.id);
+                      try {
+                        await onSettleCod(order.id);
+                      } finally {
+                        setSettlingCodId(null);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    {settlingCodId === order.id ? 'Confirmando...' : 'Confirmar Dinero Recibido'}
+                  </button>
+                )}
 
                 {!isOperator && awaitingTransfer && (
                   <>
@@ -545,6 +577,15 @@ export function AdminOrdersPage() {
             await api.post(`/admin/orders/${orderId}/reject-transfer`);
             notify('Transferencia rechazada y orden anulada.');
             await loadOrders();
+          }}
+          onSettleCod={async (orderId) => {
+            try {
+              await api.post(`/admin/orders/${orderId}/settle-cod`);
+              notify('Rendición de dinero contra entrega confirmada en caja.');
+              await loadOrders();
+            } catch (err) {
+              setError(extractErrorMessage(err, 'No se pudo confirmar la rendición contra entrega.'));
+            }
           }}
           onStatusChange={async (orderId, orderStatus) => {
             await api.patch(`/admin/orders/${orderId}/status`, { orderStatus });

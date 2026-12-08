@@ -85,6 +85,14 @@ function AppShell() {
   }
 
   if (portalMode) {
+    if (location.pathname === '/' && !authInitialized) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm font-semibold text-slate-300">
+          Verificando sesión...
+        </div>
+      );
+    }
+
     if (
       authInitialized &&
       user?.role === 'ROLE_SUPER_ADMIN' &&
@@ -95,7 +103,16 @@ function AppShell() {
 
     return (
       <Routes>
-        <Route path="/" element={<PlatformLandingPage />} />
+        <Route
+          path="/"
+          element={
+            user?.role === 'ROLE_SUPER_ADMIN' ? (
+              <Navigate to="/superadmin" replace />
+            ) : (
+              <PlatformLandingPage />
+            )
+          }
+        />
         <Route
           path="/auth"
           element={

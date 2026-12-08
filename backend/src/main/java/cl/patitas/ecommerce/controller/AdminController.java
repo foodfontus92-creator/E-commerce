@@ -125,6 +125,12 @@ public class AdminController {
         return ResponseEntity.ok(adminDispatchService.rejectBankTransfer(id));
     }
 
+    @PostMapping("/orders/{orderId}/settle-cod")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<OrderResponse> settleCodPayment(@PathVariable UUID orderId) {
+        return ResponseEntity.ok(adminDispatchService.settleCodPayment(orderId));
+    }
+
     @GetMapping("/dispatch-routes")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<DispatchRouteResponse> getDispatchRoutes(

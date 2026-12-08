@@ -16,10 +16,13 @@ import {
   formatClp,
   formatWeight,
 } from '../lib/format';
+import { useAuthStore } from '../store/useAuthStore';
 import type { PublicOrderTrackingResponse } from '../types/api';
 
 export function OrderTrackingPage() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
+  const user = useAuthStore((s) => s.user);
+  const isCustomer = user?.role === 'ROLE_CUSTOMER';
   const [tracking, setTracking] = useState<PublicOrderTrackingResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +54,11 @@ export function OrderTrackingPage() {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
         <p className="text-base font-bold text-red-600">{error ?? 'Pedido no encontrado.'}</p>
-        <Link to="/" className="mt-4 inline-block text-sm font-bold text-sage-600 underline">
-          Volver a la tienda
+        <Link
+          to={isCustomer ? '/account' : '/'}
+          className="mt-4 inline-block text-sm font-bold text-sage-600 underline"
+        >
+          {isCustomer ? 'Volver a Mis Pedidos' : 'Volver a la tienda'}
         </Link>
       </div>
     );
@@ -165,10 +171,10 @@ export function OrderTrackingPage() {
 
         <div className="mt-6 flex justify-center">
           <Link
-            to="/"
+            to={isCustomer ? '/account' : '/'}
             className="rounded-2xl border border-sage-200 px-5 py-2.5 text-xs font-bold text-ink hover:bg-oat"
           >
-            Volver al catálogo
+            {isCustomer ? 'Volver a Mis Pedidos' : 'Volver al catálogo'}
           </Link>
         </div>
       </div>

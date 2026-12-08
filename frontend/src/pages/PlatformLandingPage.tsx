@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -12,9 +12,12 @@ import {
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import { getStoreInitials } from '../lib/tenant';
+import { useAuthStore } from '../store/useAuthStore';
 import type { PlatformDemoTenant } from '../types/api';
 
 export function PlatformLandingPage() {
+  const user = useAuthStore((s) => s.user);
+  const initialized = useAuthStore((s) => s.initialized);
   const [demos, setDemos] = useState<PlatformDemoTenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +39,10 @@ export function PlatformLandingPage() {
   const isLocalHost =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (initialized && user?.role === 'ROLE_SUPER_ADMIN') {
+    return <Navigate to="/superadmin" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -64,11 +71,11 @@ export function PlatformLandingPage() {
               Demos en Vivo
             </a>
             <Link
-              to="/auth"
+              to="/login"
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
             >
               <LogIn className="h-4 w-4" />
-              Iniciar Sesión / Auth
+              Ingresar al Panel SaaS
             </Link>
           </div>
         </div>
@@ -92,11 +99,11 @@ export function PlatformLandingPage() {
 
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
-              to="/auth"
+              to="/login"
               className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
             >
               <LogIn className="h-4 w-4" />
-              Acceder a Plataforma (/auth)
+              Ingresar al Panel SaaS
             </Link>
             <a
               href="#demos"
@@ -156,7 +163,7 @@ export function PlatformLandingPage() {
             </h2>
           </div>
           <Link
-            to="/auth"
+            to="/login"
             className="text-xs font-bold text-emerald-400 hover:underline"
           >
             ¿Eres administrador? Ingresa aquí →
