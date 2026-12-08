@@ -9,6 +9,7 @@ export interface CartItem {
   productId: string;
   productName: string;
   brand: string;
+  categoryName?: string | null;
   imageUrl: string;
   weightKg: number;
   sku: string;
@@ -56,6 +57,7 @@ export const useCartStore = create<CartState>()(
             const existing = updated[existingIdx];
             updated[existingIdx] = {
               ...existing,
+              categoryName: product.categoryName ?? existing.categoryName ?? null,
               quantity: Math.min(variant.stock, existing.quantity + qty),
               stock: variant.stock,
             };
@@ -70,6 +72,7 @@ export const useCartStore = create<CartState>()(
             productId: product.id,
             productName: product.name,
             brand: product.brand,
+            categoryName: product.categoryName ?? null,
             imageUrl: product.imageUrl,
             weightKg: variant.weightKg,
             sku: variant.sku,

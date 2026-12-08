@@ -8,6 +8,7 @@ import {
   Package,
   Printer,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   Truck,
   User as UserIcon,
@@ -28,10 +29,12 @@ import {
   getCommunesForRegion,
 } from '../data/chileLocations';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCartStore } from '../store/useCartStore';
 import type {
   ChangePasswordPayload,
   DeliveryDay,
   OrderResponse,
+  Product,
   SubscriptionResponse,
   UpdateProfilePayload,
 } from '../types/api';
@@ -41,12 +44,15 @@ type AccountTab = 'orders' | 'profile' | 'security';
 export function AccountPage() {
   const navigate = useNavigate();
   const { user, initialized, logout, refreshProfile } = useAuthStore();
+  const addItem = useCartStore((s) => s.addItem);
+  const setDrawerOpen = useCartStore((s) => s.setDrawerOpen);
 
   const [tab, setTab] = useState<AccountTab>('orders');
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionResponse[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [reorderingOrderId, setReorderingOrderId] = useState<string | null>(null);
 
   // Perfil y dirección
   const [fullName, setFullName] = useState('');
@@ -174,6 +180,54 @@ export function AccountPage() {
       setError(extractErrorMessage(err, 'No se pudo cambiar la contraseña.'));
     } finally {
       setSavingPassword(false);
+    }
+  };
+
+  const handleReorder = async (order: OrderResponse) => {
+    setReorderingOrderId(order.id);
+    setError(null);
+    try {
+      const { data: catalog } = await api.get<Product[]>('/products');
+      const variantLookup = new Map<string, { product: Product; variant: Product['variants'][number] }>();
+      for (const product of catalog) {
+        if (!product.active) continue;
+        for (const variant of product.variants) {
+          variantLookup.set(variant.id, { product, variant });
+        }
+      }
+
+      let addedCount = 0;
+      let unavailableCount = 0;
+      for (const item of order.items) {
+        const match = variantLookup.get(item.variantId);
+        if (!match || match.variant.stock <= 0) {
+          unavailableCount++;
+          continue;
+        }
+        addItem(
+          match.product,
+          match.variant,
+          item.isSubscription,
+          Math.min(match.variant.stock, item.quantity)
+        );
+        addedCount++;
+      }
+
+      if (addedCount === 0) {
+        setError('Los productos de este pedido no tienen stock disponible en este momento.');
+        return;
+      }
+
+      setDrawerOpen(true);
+      showToast(
+        unavailableCount > 0
+          ? `Se agregaron ${addedCount} productos al carrito (${unavailableCount} sin stock disponible).`
+          : `Productos del pedido ${order.orderNumber} agregados al carrito.`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No pudimos cargar el catálogo para repetir tu pedido.'));
+    } finally {
+      setReorderingOrderId(null);
     }
   };
 
@@ -363,13 +417,24 @@ export function AccountPage() {
                         Boleta
                       </Link>
                     </div>
-                    <Link
-                      to={`/seguimiento/${order.orderNumber}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"
-                    >
-                      <Truck className="h-3.5 w-3.5" />
-                      {isDelivered ? 'Ver detalle de entrega' : 'Seguimiento en vivo →'}
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={reorderingOrderId === order.id}
+                        onClick={() => void handleReorder(order)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sage-300 bg-oat px-3 py-1.5 text-xs font-bold text-ink transition hover:border-sage-500 hover:bg-sand disabled:opacity-60"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-sage-700" />
+                        {reorderingOrderId === order.id ? 'Agregando...' : 'Volver a pedir'}
+                      </button>
+                      <Link
+                        to={`/seguimiento/${order.orderNumber}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"
+                      >
+                        <Truck className="h-3.5 w-3.5" />
+                        {isDelivered ? 'Ver detalle de entrega' : 'Seguimiento en vivo →'}
+                      </Link>
+                    </div>
                   </div>
                 </div>
                 );

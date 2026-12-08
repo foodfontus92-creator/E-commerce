@@ -113,6 +113,13 @@ export function formatPricePerKg(priceClp: number, weightKg: number): string | n
   return `${formatClp(perKg)}/kg`;
 }
 
+export function isFrozenColdChainProduct(
+  name?: string | null,
+  categoryName?: string | null
+): boolean {
+  return /barf|congelado/i.test(`${name ?? ''} ${categoryName ?? ''}`);
+}
+
 export function buildDriverRouteWhatsappUrl(order: OrderResponse): string {
   const { name } = useTenantStore.getState();
   const storeName = name || 'Tienda Online';

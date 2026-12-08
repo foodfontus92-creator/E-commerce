@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   ShoppingCart,
+  Snowflake,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
@@ -15,6 +16,7 @@ import {
   formatPricePerKg,
   formatVariantTierLabel,
   formatWeight,
+  isFrozenColdChainProduct,
 } from '../lib/format';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -87,6 +89,7 @@ export function ProductDetailPage() {
       : selectedVariant.priceClp;
   const totalClp = activeUnitPrice * quantity;
   const perKg = formatPricePerKg(activeUnitPrice, selectedVariant.weightKg);
+  const isFrozen = isFrozenColdChainProduct(product.name, product.categoryName);
 
   const handleAdd = () => {
     if (outOfStock || isStaffView) return;
@@ -116,9 +119,22 @@ export function ProductDetailPage() {
 
         <div className="flex flex-col lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="rounded-full bg-sage-100 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sage-700">
-              {product.brand}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-sage-100 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sage-700">
+                {product.brand}
+              </span>
+              {product.categoryName && (
+                <span className="rounded-full bg-sand px-2.5 py-1 text-xs font-bold text-ink/75">
+                  {product.categoryName}
+                </span>
+              )}
+              {isFrozen && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700">
+                  <Snowflake className="h-3.5 w-3.5" />
+                  Congelado · Cadena de frío
+                </span>
+              )}
+            </div>
             <span
               className={`text-xs font-bold ${
                 outOfStock ? 'text-red-600' : 'text-sage-700'
@@ -275,11 +291,32 @@ export function ProductDetailPage() {
                     Total ({quantity} × {formatWeight(selectedVariant.weightKg)})
                   </span>
                   <span className="text-3xl font-extrabold text-ink">{formatClp(totalClp)}</span>
-                  {perKg && (
-                    <span className="block text-xs font-bold text-sage-700">{perKg}</span>
+                  {selectedVariant.weightKg > 0 && (
+                    <span className="block text-xs font-medium text-ink/60">
+                      ({formatClp(Math.round(activeUnitPrice / selectedVariant.weightKg))} / kg)
+                    </span>
+                  )}
+                  {perKg && quantity > 1 && (
+                    <span className="block text-[11px] font-bold text-sage-700">{perKg}</span>
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {!canPurchase && (
+            <div className="mt-5 rounded-2xl border border-sage-200 bg-oat p-4">
+              <span className="block text-xs font-semibold text-ink/60">
+                Precio referencia ({formatWeight(selectedVariant.weightKg)})
+              </span>
+              <span className="text-2xl font-extrabold text-ink">
+                {formatClp(activeUnitPrice)}
+              </span>
+              {selectedVariant.weightKg > 0 && (
+                <span className="block text-xs font-medium text-ink/60">
+                  ({formatClp(Math.round(activeUnitPrice / selectedVariant.weightKg))} / kg)
+                </span>
+              )}
             </div>
           )}
 

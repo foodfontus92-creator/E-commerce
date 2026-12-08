@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Minus, Package, Plus, RefreshCw, ShoppingCart } from 'lucide-react';
+import { Check, Minus, Package, Plus, RefreshCw, ShoppingCart, Snowflake } from 'lucide-react';
 import type { Product } from '../types/api';
 import {
   formatClp,
   formatPricePerKg,
   formatVariantTierLabel,
   formatWeight,
+  isFrozenColdChainProduct,
 } from '../lib/format';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -48,6 +49,8 @@ export function ProductCard({ product }: ProductCardProps) {
     selectedVariant.weightKg
   );
   const isBulkVariant = selectedVariant.weightKg >= 10;
+  const isFrozen = isFrozenColdChainProduct(product.name, product.categoryName);
+  const displayUnitPrice = isStaffView ? selectedVariant.priceClp : activePrice;
 
   const handleSelectVariant = (variantId: string, maxStock: number) => {
     setSelectedVariantId(variantId);
@@ -101,6 +104,12 @@ export function ProductCard({ product }: ProductCardProps) {
             {product.categoryName && (
               <span className="rounded-full bg-sand px-2 py-0.5 text-[10px] font-bold text-ink/75">
                 {product.categoryName}
+              </span>
+            )}
+            {isFrozen && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                <Snowflake className="h-3 w-3" />
+                Congelado · Cadena de frío
               </span>
             )}
           </div>
@@ -234,11 +243,16 @@ export function ProductCard({ product }: ProductCardProps) {
                 </span>
               )}
               <span className="text-2xl font-extrabold tracking-tight text-ink">
-                {formatClp((isStaffView ? selectedVariant.priceClp : activePrice) * quantity)}
+                {formatClp(displayUnitPrice * quantity)}
               </span>
+              {selectedVariant.weightKg > 0 && (
+                <span className="block text-[11px] font-medium text-ink/55">
+                  ({formatClp(Math.round(displayUnitPrice / selectedVariant.weightKg))} / kg)
+                </span>
+              )}
               {quantity > 1 && (
                 <span className="block text-[11px] font-semibold text-ink/60">
-                  {quantity} × {formatClp(isStaffView ? selectedVariant.priceClp : activePrice)}
+                  {quantity} × {formatClp(displayUnitPrice)}
                 </span>
               )}
             </div>

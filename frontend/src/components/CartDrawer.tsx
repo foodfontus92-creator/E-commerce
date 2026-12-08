@@ -12,12 +12,18 @@ import {
   Lock,
   CheckCircle2,
   ShoppingCart,
+  Snowflake,
 } from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
 import { canPurchaseWithRole } from '../lib/roles';
-import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/format';
+import {
+  FREE_SHIPPING_THRESHOLD_CLP,
+  formatClp,
+  formatWeight,
+  isFrozenColdChainProduct,
+} from '../lib/format';
 
 export function CartDrawer() {
   const navigate = useNavigate();
@@ -191,6 +197,12 @@ export function CartDrawer() {
                       <p className="text-xs text-ink/65">
                         {item.brand} · {formatWeight(item.weightKg)}
                       </p>
+                      {isFrozenColdChainProduct(item.productName, item.categoryName) && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                          <Snowflake className="h-3 w-3" />
+                          Congelado · Cadena de frío
+                        </span>
+                      )}
 
                       <div className="mt-2 flex items-center justify-between">
                         <div className="inline-flex items-center rounded-xl border border-sage-200 bg-oat">
