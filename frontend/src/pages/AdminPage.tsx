@@ -11,14 +11,17 @@ import {
   Lock,
   MessageCircle,
   Package,
+  Pencil,
   Plus,
   Printer,
   Save,
   Settings,
   ShoppingBag,
   Tag,
+  Trash2,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
 import { AdminLayout } from '../components/AdminLayout';
 import { AdminCategoriesTab } from '../components/admin/AdminCategoriesTab';
@@ -47,6 +50,7 @@ import type {
   OrderSummaryResponse,
   PetType,
   Product,
+  ProductDeleteResponse,
   ProductVariant,
   StoreSettings,
   StoreUserSummary,
@@ -105,6 +109,18 @@ export function AdminPage() {
   const [newStock, setNewStock] = useState('15');
   const [newDiscount, setNewDiscount] = useState('10');
   const [newCategoryId, setNewCategoryId] = useState('');
+
+  // Editar / Eliminar producto existente
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editProdName, setEditProdName] = useState('');
+  const [editProdBrand, setEditProdBrand] = useState('');
+  const [editProdDescription, setEditProdDescription] = useState('');
+  const [editProdImageUrl, setEditProdImageUrl] = useState('');
+  const [editProdCategoryId, setEditProdCategoryId] = useState('');
+  const [editProdActive, setEditProdActive] = useState(true);
+  const [savingEditProduct, setSavingEditProduct] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
 
   // Agregar variante a producto existente
   const [variantTargetProductId, setVariantTargetProductId] = useState<string>('');
@@ -426,6 +442,60 @@ export function AdminPage() {
       await loadAll();
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudo actualizar el estado del producto.'));
+    }
+  };
+
+  const handleOpenEditProduct = (product: Product) => {
+    setEditingProduct(product);
+    setEditProdName(product.name);
+    setEditProdBrand(product.brand);
+    setEditProdDescription(product.description);
+    setEditProdImageUrl(product.imageUrl);
+    setEditProdCategoryId(product.categoryId ?? '');
+    setEditProdActive(product.active);
+    setError(null);
+  };
+
+  const handleSaveEditProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setSavingEditProduct(true);
+    setError(null);
+    try {
+      await api.put(`/admin/products/${editingProduct.id}`, {
+        name: editProdName.trim(),
+        slug: editingProduct.slug,
+        description: editProdDescription.trim(),
+        petType: editingProduct.petType,
+        lifeStage: editingProduct.lifeStage,
+        foodType: editingProduct.foodType,
+        brand: editProdBrand.trim(),
+        imageUrl: editProdImageUrl.trim(),
+        active: editProdActive,
+        categoryId: editProdCategoryId || undefined,
+      });
+      notify(`Producto "${editProdName.trim()}" actualizado correctamente.`);
+      setEditingProduct(null);
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo actualizar el producto.'));
+    } finally {
+      setSavingEditProduct(false);
+    }
+  };
+
+  const handleDeleteProduct = async (product: Product) => {
+    setDeletingProductId(product.id);
+    setError(null);
+    try {
+      const { data } = await api.delete<ProductDeleteResponse>(`/admin/products/${product.id}`);
+      notify(data.message);
+      setConfirmDeleteId(null);
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo eliminar el producto.'));
+    } finally {
+      setDeletingProductId(null);
     }
   };
 
@@ -993,7 +1063,7 @@ export function AdminPage() {
                           {p.brand} · /{p.slug}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                             p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
@@ -1003,13 +1073,54 @@ export function AdminPage() {
                         </span>
                         <button
                           type="button"
+                          onClick={() => handleOpenEditProduct(p)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Editar
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleToggleProductActive(p)}
                           className="rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                         >
                           {p.active ? 'Desactivar' : 'Activar'}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId((prev) => (prev === p.id ? null : p.id))}
+                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Eliminar
+                        </button>
                       </div>
                     </div>
+
+                    {confirmDeleteId === p.id && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+                        <span className="font-semibold">
+                          ¿Eliminar "{p.name}"? Si ya registra ventas se archivará para conservar el historial.
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingProductId === p.id}
+                            onClick={() => void handleDeleteProduct(p)}
+                            className="rounded-xl bg-red-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {deletingProductId === p.id ? 'Procesando...' : 'Confirmar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-xl border border-red-200 bg-white px-3 py-1 text-[11px] font-bold text-red-800"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="mt-4 space-y-2">
                       {p.variants.map((v) => {
@@ -1394,6 +1505,121 @@ export function AdminPage() {
             </form>
           )}
         </>
+      )}
+
+      {/* Modal: Editar Producto */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">Editar Producto</h2>
+                <p className="text-xs text-slate-500">/{editingProduct.slug}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditProduct} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700">Nombre *</label>
+                <input
+                  required
+                  maxLength={180}
+                  value={editProdName}
+                  onChange={(e) => setEditProdName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">Marca / Línea *</label>
+                  <input
+                    required
+                    maxLength={100}
+                    value={editProdBrand}
+                    onChange={(e) => setEditProdBrand(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">Categoría</label>
+                  <select
+                    value={editProdCategoryId}
+                    onChange={(e) => setEditProdCategoryId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="">Sin categoría</option>
+                    {categories
+                      .filter((c) => c.active)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700">Descripción *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={editProdDescription}
+                  onChange={(e) => setEditProdDescription(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700">URL de imagen *</label>
+                <input
+                  required
+                  type="url"
+                  maxLength={500}
+                  value={editProdImageUrl}
+                  onChange={(e) => setEditProdImageUrl(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editProdActive}
+                  onChange={(e) => setEditProdActive(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                Visible en catálogo público
+              </label>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditProduct}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingEditProduct ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </AdminLayout>
   );

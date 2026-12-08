@@ -12,6 +12,7 @@ import { WebpayReturnPage } from './pages/WebpayReturnPage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
 import { OrderReceiptPage } from './pages/OrderReceiptPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
+import { DriverDeliveryPage } from './pages/DriverDeliveryPage';
 import { ContactPage } from './pages/ContactPage';
 import { AuthPage } from './pages/AuthPage';
 import { AccountPage } from './pages/AccountPage';
@@ -39,10 +40,12 @@ function AppShell() {
   const portalMode = isPlatformPortalMode();
   const isSuperAdminRoute = location.pathname.startsWith('/superadmin');
   const isAdminRoute = location.pathname.startsWith('/admin');
+  const isDriverRoute = location.pathname.startsWith('/reparto/');
   const isPlatformRoute =
     portalMode ||
     isSuperAdminRoute ||
     isAdminRoute ||
+    isDriverRoute ||
     location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/auth');
 
@@ -69,6 +72,14 @@ function AppShell() {
       <Routes>
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/orders" element={<AdminOrdersPage />} />
+      </Routes>
+    );
+  }
+
+  if (isDriverRoute && !portalMode) {
+    return (
+      <Routes>
+        <Route path="/reparto/:token" element={<DriverDeliveryPage />} />
       </Routes>
     );
   }

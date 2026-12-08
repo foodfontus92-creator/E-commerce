@@ -261,4 +261,10 @@ public final class AdminDtos {
         @NotNull(message = "El estado active es obligatorio.")
         Boolean active
     ) {}
+
+    public record ProductDeleteResponse(
+        boolean deleted,
+        boolean archived,
+        String message
+    ) {}
 }

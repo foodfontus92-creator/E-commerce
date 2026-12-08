@@ -140,6 +140,9 @@ export interface OrderResponse {
   driverName: string | null;
   driverPhone: string | null;
   deliveryNotes: string | null;
+  deliveryToken: string | null;
+  deliveredAt: string | null;
+  deliveryConfirmedBy: string | null;
   createdAt: string;
   items: OrderItemResponse[];
   payment: PaymentSummaryResponse | null;
@@ -581,4 +584,33 @@ export interface OrderSummaryResponse {
   pendingPaymentCount: number;
   inDeliveryCount: number;
   deliveredCount: number;
+}
+
+export interface DriverDeliveryInfo {
+  orderNumber: string;
+  storeName: string;
+  customerName: string;
+  customerWhatsapp: string;
+  shippingAddress: string | null;
+  commune: string | null;
+  deliveryType: DeliveryType;
+  scheduledDeliveryDate: string;
+  deliveryTimeWindow: string;
+  orderStatus: OrderStatus;
+  deliveryStatus: DeliveryStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  totalClp: number;
+  amountToCollectClp: number;
+  driverName: string | null;
+  deliveryNotes: string | null;
+  deliveredAt: string | null;
+  deliveryConfirmedBy: string | null;
+  items: OrderItemResponse[];
+}
+
+export interface ProductDeleteResponse {
+  deleted: boolean;
+  archived: boolean;
+  message: string;
 }

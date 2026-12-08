@@ -59,17 +59,19 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-sage-200/70 bg-oat/95 backdrop-blur-md">
       {(user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_OPERATOR') && (
-        <div className="bg-slate-900 px-4 py-1.5 text-center text-xs font-semibold text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-3">
+        <div className="bg-slate-950 px-4 py-2 text-center text-xs font-semibold text-white shadow-sm">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-amber-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Modo Vista Previa Tienda
+              <ShieldCheck className="h-4 w-4" />
+              Modo Vista Previa Tienda (sesión activa: {user.email})
             </span>
             <Link
               to="/admin"
-              className="rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold text-white transition hover:bg-white/25"
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1 text-xs font-extrabold text-slate-950 shadow-xs transition hover:bg-emerald-400"
             >
-              Volver al Panel →
+              {user.role === 'ROLE_OPERATOR'
+                ? 'Volver al Panel Reparto'
+                : 'Volver al Panel Admin'}
             </Link>
           </div>
         </div>

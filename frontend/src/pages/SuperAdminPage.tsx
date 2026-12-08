@@ -64,6 +64,15 @@ function slugifyName(value: string): string {
     .slice(0, 60);
 }
 
+function decodeHtmlEntities(value: string | null | undefined): string {
+  if (!value) return '';
+  return value
+    .replace(/&#43;/g, '+')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;/g, "'")
+    .replace(/&#34;/g, '"');
+}
+
 function normalizePlan(plan: string): TenantPlan {
   if (plan === 'BASIC' || plan === 'PRO' || plan === 'ENTERPRISE') {
     return plan;
@@ -320,9 +329,10 @@ function LivePreviewCard({
                 <span className="rounded-lg bg-white px-2.5 py-1 text-[10px] font-bold text-slate-900">
                   Ver catálogo
                 </span>
-                {whatsappNumber.trim() && whatsappNumber.trim() !== '+569' && (
+                {decodeHtmlEntities(whatsappNumber).trim() &&
+                  decodeHtmlEntities(whatsappNumber).trim() !== '+569' && (
                   <span className="rounded-lg bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-white">
-                    WA {whatsappNumber.trim()}
+                    WA {decodeHtmlEntities(whatsappNumber).trim()}
                   </span>
                 )}
               </div>
@@ -666,7 +676,7 @@ export function SuperAdminPage() {
       primaryColor: HEX_COLOR_REGEX.test(tenant.primaryColor ?? '')
         ? (tenant.primaryColor as string)
         : '#10b981',
-      whatsappNumber: tenant.whatsappNumber ?? '',
+      whatsappNumber: decodeHtmlEntities(tenant.whatsappNumber),
       customDomain: tenant.customDomain ?? '',
       logoUrl: tenant.logoUrl ?? '',
       tagline: tenant.tagline ?? '',
@@ -759,8 +769,10 @@ export function SuperAdminPage() {
     setResetError(null);
     setResetSuccess(null);
 
-    if (resetPassword.trim().length < 8) {
-      setResetError('La nueva contraseña debe tener al menos 8 caracteres.');
+    if (!STRONG_PASSWORD_REGEX.test(resetPassword)) {
+      setResetError(
+        'La contraseña debe tener mínimo 10 caracteres (mayúscula, minúscula, número y símbolo).'
+      );
       return;
     }
     if (resetPassword !== resetConfirmPassword) {
@@ -2696,16 +2708,16 @@ export function SuperAdminPage() {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-300">
-                        Nueva contraseña (mínimo 8 caracteres) *
+                        Nueva contraseña (mínimo 10 caracteres: mayúscula, minúscula, número y símbolo) *
                       </label>
                       <input
                         required
-                        minLength={8}
+                        minLength={10}
                         maxLength={100}
                         type="password"
                         value={resetPassword}
                         onChange={(e) => setResetPassword(e.target.value)}
-                        placeholder="Ingresa nueva contraseña segura"
+                        placeholder="Ej: NuevaClave2026!"
                         className="mt-1 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
@@ -2716,7 +2728,7 @@ export function SuperAdminPage() {
                       </label>
                       <input
                         required
-                        minLength={8}
+                        minLength={10}
                         maxLength={100}
                         type="password"
                         value={resetConfirmPassword}

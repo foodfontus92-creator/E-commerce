@@ -119,6 +119,9 @@ public class DtoMapper {
             order.getDriverName(),
             order.getDriverPhone(),
             order.getDeliveryNotes(),
+            order.getDeliveryToken(),
+            order.getDeliveredAt(),
+            order.getDeliveryConfirmedBy(),
             order.getCreatedAt(),
             itemDtos,
             paymentDto

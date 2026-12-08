@@ -120,6 +120,9 @@ public final class OrderDtos {
         String driverName,
         String driverPhone,
         String deliveryNotes,
+        String deliveryToken,
+        OffsetDateTime deliveredAt,
+        String deliveryConfirmedBy,
         OffsetDateTime createdAt,
         List<OrderItemResponse> items,
         PaymentSummaryResponse payment
@@ -174,5 +177,36 @@ public final class OrderDtos {
         Boolean couponValid,
         String couponMessage,
         List<ValidatedCartLineResponse> items
+    ) {}
+
+    public record DriverDeliveryInfoResponse(
+        String orderNumber,
+        String storeName,
+        String customerName,
+        String customerWhatsapp,
+        String shippingAddress,
+        String commune,
+        DeliveryType deliveryType,
+        LocalDate scheduledDeliveryDate,
+        String deliveryTimeWindow,
+        OrderStatus orderStatus,
+        DeliveryStatus deliveryStatus,
+        PaymentMethod paymentMethod,
+        PaymentStatus paymentStatus,
+        Integer totalClp,
+        Integer amountToCollectClp,
+        String driverName,
+        String deliveryNotes,
+        OffsetDateTime deliveredAt,
+        String deliveryConfirmedBy,
+        List<OrderItemResponse> items
+    ) {}
+
+    public record ConfirmDriverDeliveryRequest(
+        @Size(max = 120)
+        String confirmedBy,
+
+        @Size(max = 500)
+        String notes
     ) {}
 }

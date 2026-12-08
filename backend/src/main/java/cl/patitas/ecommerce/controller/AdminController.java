@@ -50,9 +50,8 @@ public class AdminController {
 
     @DeleteMapping("/products/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> deleteProduct(@PathVariable UUID id) {
-        adminDispatchService.deleteProduct(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<ProductDeleteResponse> deleteProduct(@PathVariable UUID id) {
+        return ResponseEntity.ok(adminDispatchService.deleteProduct(id));
     }
 
     @PatchMapping("/products/{id}/active")

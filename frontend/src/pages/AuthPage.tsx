@@ -3,7 +3,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, LogIn, UserPlus } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { extractErrorMessage } from '../lib/api';
-import { RM_COMMUNES, isValidChileanWhatsapp } from '../lib/format';
+import { isValidChileanWhatsapp } from '../lib/format';
+import {
+  CHILE_REGIONS,
+  DEFAULT_REGION_NAME,
+  getCommunesForRegion,
+} from '../data/chileLocations';
 import { isPlatformPortalMode } from '../lib/tenant';
 
 export function AuthPage() {
@@ -20,9 +25,18 @@ export function AuthPage() {
   const [fullName, setFullName] = useState('');
   const [phoneWhatsapp, setPhoneWhatsapp] = useState('+569');
   const [address, setAddress] = useState('');
+  const [region, setRegion] = useState(DEFAULT_REGION_NAME);
   const [commune, setCommune] = useState('Providencia');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const regionCommunes = getCommunesForRegion(region);
+
+  const handleRegionChange = (nextRegion: string) => {
+    setRegion(nextRegion);
+    const list = getCommunesForRegion(nextRegion);
+    setCommune(list[0] ?? '');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,20 +161,36 @@ export function AuthPage() {
                   className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm focus:border-sage-500 focus:outline-none"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-ink/75">Comuna</label>
-                  <select
-                    value={commune}
-                    onChange={(e) => setCommune(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-xs font-semibold focus:border-sage-500 focus:outline-none"
-                  >
-                    {RM_COMMUNES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-ink/75">Región</label>
+                    <select
+                      value={region}
+                      onChange={(e) => handleRegionChange(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-xs font-semibold focus:border-sage-500 focus:outline-none"
+                    >
+                      {CHILE_REGIONS.map((r) => (
+                        <option key={r.code} value={r.name}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink/75">Comuna</label>
+                    <select
+                      value={commune}
+                      onChange={(e) => setCommune(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-xs font-semibold focus:border-sage-500 focus:outline-none"
+                    >
+                      {regionCommunes.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-ink/75">Dirección</label>
@@ -168,6 +198,7 @@ export function AuthPage() {
                     type="text"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Calle, número, depto"
                     className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-xs focus:border-sage-500 focus:outline-none"
                   />
                 </div>

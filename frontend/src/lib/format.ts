@@ -151,6 +151,15 @@ export function buildDriverRouteWhatsappUrl(order: OrderResponse): string {
     lines.push(`*Notas:* ${order.deliveryNotes.trim()}`);
   }
 
+  if (order.deliveryToken) {
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://tienda.fodtech.cl';
+    lines.push('');
+    lines.push(`*Confirmar entrega y cobro aquí:* ${baseOrigin}/reparto/${order.deliveryToken}`);
+  }
+
   const cleanDriverPhone = (order.driverPhone ?? '').replace(/\D/g, '');
   const prefix = cleanDriverPhone.length >= 8 ? `https://wa.me/${cleanDriverPhone}` : 'https://wa.me/';
   return `${prefix}?text=${encodeURIComponent(lines.join('\n'))}`;

@@ -17,11 +17,15 @@ import {
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
-  RM_COMMUNES,
   formatClp,
   formatWeight,
   isValidChileanWhatsapp,
 } from '../lib/format';
+import {
+  CHILE_REGIONS,
+  findRegionByCommune,
+  getCommunesForRegion,
+} from '../data/chileLocations';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { canPurchaseWithRole } from '../lib/roles';
@@ -57,7 +61,8 @@ export function CheckoutPage() {
   const [customerWhatsapp, setCustomerWhatsapp] = useState(user?.phoneWhatsapp ?? '+569');
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('DELIVERY');
   const [shippingAddress, setShippingAddress] = useState(user?.address ?? '');
-  const [commune, setCommune] = useState(user?.commune ?? 'Providencia');
+  const [region, setRegion] = useState(() => findRegionByCommune(user?.commune));
+  const [commune, setCommune] = useState(() => user?.commune ?? 'Providencia');
   const [scheduledDeliveryDate, setScheduledDeliveryDate] = useState('');
   const [pickupDate, setPickupDate] = useState(todaySantiagoIso());
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('WEBPAY_PLUS');
@@ -403,20 +408,38 @@ export function CheckoutPage() {
               <div className="mt-5 space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-ink/75">Comuna (RM)</label>
+                    <label className="block text-xs font-bold text-ink/75">Región</label>
+                    <select
+                      value={region}
+                      onChange={(e) => {
+                        const nextRegion = e.target.value;
+                        setRegion(nextRegion);
+                        setCommune(getCommunesForRegion(nextRegion)[0] ?? '');
+                      }}
+                      className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
+                    >
+                      {CHILE_REGIONS.map((r) => (
+                        <option key={r.code} value={r.name}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink/75">Comuna</label>
                     <select
                       value={commune}
                       onChange={(e) => setCommune(e.target.value)}
                       className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
                     >
-                      {RM_COMMUNES.map((c) => (
+                      {getCommunesForRegion(region).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
                       ))}
                     </select>
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-ink/75">
                       Dirección (Calle, número, depto)
                     </label>
@@ -617,10 +640,20 @@ export function CheckoutPage() {
                       <p className="truncate font-bold text-ink">
                         {item.quantity}x {item.productName}
                       </p>
-                      <p className="text-xs text-ink/60">
-                        {formatWeight(item.weightKg)}
-                        {item.isSubscription ? ' · Suscripción mensual' : ''}
-                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink/60">
+                        <span>{formatWeight(item.weightKg)}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            item.isSubscription
+                              ? 'bg-terracotta-50 text-terracotta-600'
+                              : 'bg-sand text-ink/75'
+                          }`}
+                        >
+                          {item.isSubscription
+                            ? `Suscripción Mensual (-${item.subscriptionDiscountPercent}% dcto.)`
+                            : 'Compra Única'}
+                        </span>
+                      </div>
                     </div>
                     <span className="shrink-0 font-bold text-ink">
                       {formatClp(unitPrice * item.quantity)}

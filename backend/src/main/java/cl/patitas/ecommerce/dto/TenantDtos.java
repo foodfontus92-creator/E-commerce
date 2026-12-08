@@ -217,7 +217,10 @@ public final class TenantDtos {
 
     public record ResetAdminPasswordRequest(
         @NotBlank(message = "La nueva contraseña es obligatoria.")
-        @Size(min = 8, max = 100, message = "La nueva contraseña debe tener al menos 8 caracteres.")
+        @Pattern(
+            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z\\d]).{10,100}$",
+            message = "La contraseña debe tener mínimo 10 caracteres (mayúscula, minúscula, número y símbolo)."
+        )
         String newPassword
     ) {}
 

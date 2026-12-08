@@ -166,24 +166,32 @@ export function CartDrawer() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toggleItemSubscription(item.variantId, item.isSubscription)
-                    }
-                    className={`mt-2.5 flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                      item.isSubscription
-                        ? 'bg-terracotta-50 text-terracotta-600'
-                        : 'bg-sand/70 text-ink/70 hover:bg-sand'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <RefreshCw className="h-3 w-3" />
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                        item.isSubscription
+                          ? 'bg-terracotta-50 text-terracotta-600'
+                          : 'bg-sand text-ink/75'
+                      }`}
+                    >
                       {item.isSubscription
-                        ? `Suscripción mensual activa (-${item.subscriptionDiscountPercent}%)`
-                        : `Cambiar a suscripción mensual (-${item.subscriptionDiscountPercent}%)`}
+                        ? `Suscripción Mensual (-${item.subscriptionDiscountPercent}% dcto.)`
+                        : 'Compra Única'}
                     </span>
-                  </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleItemSubscription(item.variantId, item.isSubscription)
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-sage-200 bg-oat px-2.5 py-1 text-[11px] font-bold text-ink/80 transition hover:border-sage-400"
+                    >
+                      <RefreshCw className="h-3 w-3 text-terracotta-500" />
+                      {item.isSubscription
+                        ? 'Cambiar a Compra Única'
+                        : `Suscribirme (-${item.subscriptionDiscountPercent}% dcto.)`}
+                    </button>
+                  </div>
                 </div>
               );
             })

@@ -9,9 +9,11 @@ import org.hibernate.annotations.Fetch;
 import org.hibernate.annotations.FetchMode;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -98,8 +100,19 @@ public class Order {
     @Column(name = "driver_phone", length = 30)
     private String driverPhone;
 
+    private static final SecureRandom DELIVERY_TOKEN_RANDOM = new SecureRandom();
+
     @Column(name = "delivery_notes", columnDefinition = "TEXT")
     private String deliveryNotes;
+
+    @Column(name = "delivery_token", length = 64, unique = true)
+    private String deliveryToken;
+
+    @Column(name = "delivered_at")
+    private OffsetDateTime deliveredAt;
+
+    @Column(name = "delivery_confirmed_by", length = 120)
+    private String deliveryConfirmedBy;
 
     @Column(name = "guest_access_token_hash", length = 64)
     private String guestAccessTokenHash;
@@ -128,6 +141,15 @@ public class Order {
         if (discountClp == null) {
             discountClp = 0;
         }
+        if (deliveryToken == null || deliveryToken.isBlank()) {
+            deliveryToken = generateSecureDeliveryToken();
+        }
+    }
+
+    public static String generateSecureDeliveryToken() {
+        byte[] bytes = new byte[16];
+        DELIVERY_TOKEN_RANDOM.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
     }
 
     public void addItem(OrderItem item) {
@@ -210,6 +232,15 @@ public class Order {
 
     public String getDeliveryNotes() { return deliveryNotes; }
     public void setDeliveryNotes(String deliveryNotes) { this.deliveryNotes = deliveryNotes; }
+
+    public String getDeliveryToken() { return deliveryToken; }
+    public void setDeliveryToken(String deliveryToken) { this.deliveryToken = deliveryToken; }
+
+    public OffsetDateTime getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(OffsetDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+
+    public String getDeliveryConfirmedBy() { return deliveryConfirmedBy; }
+    public void setDeliveryConfirmedBy(String deliveryConfirmedBy) { this.deliveryConfirmedBy = deliveryConfirmedBy; }
 
     public String getGuestAccessTokenHash() { return guestAccessTokenHash; }
     public void setGuestAccessTokenHash(String guestAccessTokenHash) { this.guestAccessTokenHash = guestAccessTokenHash; }

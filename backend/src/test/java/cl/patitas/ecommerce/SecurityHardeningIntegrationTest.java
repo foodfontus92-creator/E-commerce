@@ -843,4 +843,164 @@ class SecurityHardeningIntegrationTest {
                 .content("{\"currentPassword\":\"IncorrectCurrent!1\",\"newPassword\":\"AnotherStrong2026!\"}"))
             .andExpect(status().isTooManyRequests());
     }
+
+    @Test
+    void confirmsDriverDeliverySettlesCodPaymentAndEnforcesTenantIsolation() throws Exception {
+        tenantRepository.findBySlugIgnoreCase("tienda-b").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("tienda-b");
+            t.setName("Tienda B");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+
+        String codOrderBody = """
+            {
+              "customerName": "Cliente A",
+              "customerEmail": "a@test.cl",
+              "customerWhatsapp": "+56911112222",
+              "deliveryType": "DELIVERY",
+              "shippingAddress": "Av. Valparaíso 540",
+              "commune": "Villa Alemana",
+              "scheduledDeliveryDate": "2026-05-06",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        MvcResult created = mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(codOrderBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.deliveryToken").isNotEmpty())
+            .andReturn();
+
+        JsonNode createdJson = objectMapper.readTree(created.getResponse().getContentAsString());
+        String orderId = createdJson.get("id").asText();
+        String deliveryToken = createdJson.get("deliveryToken").asText();
+
+        // Repartidor consulta enlace público por token en su tienda
+        mockMvc.perform(get("/api/v1/delivery/" + deliveryToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.commune").value("Villa Alemana"))
+            .andExpect(jsonPath("$.amountToCollectClp").value(80000))
+            .andExpect(jsonPath("$.paymentStatus").value("PENDING"));
+
+        // Aislamiento cross-tenant: mismo token en otra tienda -> 404
+        mockMvc.perform(get("/api/v1/delivery/" + deliveryToken)
+                .header("X-Tenant-Slug", "tienda-b"))
+            .andExpect(status().isNotFound());
+
+        // Repartidor confirma entrega y cobro recibido -> DELIVERED + APPROVED + audit
+        mockMvc.perform(post("/api/v1/delivery/" + deliveryToken + "/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"confirmedBy\":\"Carlos Reparto\",\"notes\":\"Entregado en conserjería\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryStatus").value("DELIVERED"))
+            .andExpect(jsonPath("$.orderStatus").value("DELIVERED"))
+            .andExpect(jsonPath("$.paymentStatus").value("APPROVED"))
+            .andExpect(jsonPath("$.amountToCollectClp").value(0))
+            .andExpect(jsonPath("$.deliveryConfirmedBy").value("Carlos Reparto"));
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("DELIVERY_CONFIRMED_BY_DRIVER"))
+            .isNotEmpty();
+
+        // Orden ya entregada y pagada queda inmutable contra cancelación -> 400 Bad Request
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"CANCELLED\"}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void editsDeletesUnusedProductAndArchivesProductWithOrders() throws Exception {
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+
+        // Crear producto sin ventas para editarlo y luego eliminarlo
+        String createProdBody = """
+            {
+              "name": "Snack Natural Test",
+              "slug": "snack-natural-test",
+              "description": "Snack de prueba",
+              "petType": "DOG",
+              "lifeStage": "ADULT",
+              "foodType": "SNACKS",
+              "brand": "Patitas",
+              "imageUrl": "https://images.unsplash.com/photo-1589924691995-400dc9ecc119",
+              "active": true,
+              "variants": [
+                { "weightKg": 0.5, "sku": "SNK-TEST-05", "priceClp": 4990, "subscriptionDiscountPercent": 10, "stock": 10 }
+              ]
+            }
+            """;
+
+        MvcResult createdProd = mockMvc.perform(post("/api/v1/admin/products")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createProdBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+        String unusedId = objectMapper.readTree(createdProd.getResponse().getContentAsString()).get("id").asText();
+
+        String updateProdBody = """
+            {
+              "name": "Snack Natural Editado",
+              "slug": "snack-natural-test",
+              "description": "Descripción editada",
+              "petType": "DOG",
+              "lifeStage": "ADULT",
+              "foodType": "SNACKS",
+              "brand": "Patitas Pro",
+              "imageUrl": "https://images.unsplash.com/photo-1589924691995-400dc9ecc119",
+              "active": true
+            }
+            """;
+
+        mockMvc.perform(put("/api/v1/admin/products/" + unusedId)
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(updateProdBody))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Snack Natural Editado"))
+            .andExpect(jsonPath("$.brand").value("Patitas Pro"));
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("PRODUCT_UPDATED"))
+            .isNotEmpty();
+
+        // Producto sin ventas ni suscripciones se elimina definitivamente
+        mockMvc.perform(delete("/api/v1/admin/products/" + unusedId).cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deleted").value(true))
+            .andExpect(jsonPath("$.archived").value(false));
+
+        // Producto original con orden/suscripción se archiva (no rompe historial FK)
+        mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerName": "Cliente A",
+                      "customerEmail": "a@test.cl",
+                      "customerWhatsapp": "+56911112222",
+                      "deliveryType": "STORE_PICKUP",
+                      "scheduledDeliveryDate": "2026-05-06",
+                      "paymentMethod": "CASH_ON_DELIVERY",
+                      "items": [{ "variantId": "%s", "quantity": 1, "isSubscription": false }]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(delete("/api/v1/admin/products/" + productId).cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deleted").value(false))
+            .andExpect(jsonPath("$.archived").value(true));
+    }
 }

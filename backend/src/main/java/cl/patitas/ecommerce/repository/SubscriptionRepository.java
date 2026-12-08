@@ -13,4 +13,6 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     List<Subscription> findByTenantIdAndUserIdOrderByCreatedAtDesc(Long tenantId, UUID userId);
 
     Optional<Subscription> findByIdAndTenantId(UUID id, Long tenantId);
+
+    boolean existsByVariantProductId(UUID productId);
 }

@@ -5,6 +5,9 @@ import cl.patitas.ecommerce.config.DeliveryProperties;
 import cl.patitas.ecommerce.domain.entity.*;
 import cl.patitas.ecommerce.domain.enums.*;
 import cl.patitas.ecommerce.dto.AdminDtos.*;
+import cl.patitas.ecommerce.dto.OrderDtos.ConfirmDriverDeliveryRequest;
+import cl.patitas.ecommerce.dto.OrderDtos.DriverDeliveryInfoResponse;
+import cl.patitas.ecommerce.dto.OrderDtos.OrderItemResponse;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
@@ -36,6 +39,7 @@ public class AdminDispatchService {
     private final CouponRepository couponRepository;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
+    private final SubscriptionRepository subscriptionRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
     private final TenantRepository tenantRepository;
     private final InventoryService inventoryService;
@@ -56,6 +60,7 @@ public class AdminDispatchService {
         CouponRepository couponRepository,
         UserRepository userRepository,
         OrderRepository orderRepository,
+        SubscriptionRepository subscriptionRepository,
         PaymentTransactionRepository paymentTransactionRepository,
         TenantRepository tenantRepository,
         InventoryService inventoryService,
@@ -75,6 +80,7 @@ public class AdminDispatchService {
         this.couponRepository = couponRepository;
         this.userRepository = userRepository;
         this.orderRepository = orderRepository;
+        this.subscriptionRepository = subscriptionRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
         this.tenantRepository = tenantRepository;
         this.inventoryService = inventoryService;
@@ -150,17 +156,55 @@ public class AdminDispatchService {
 
         applyProductFields(tenantId, product, request);
         Product saved = productRepository.save(product);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "PRODUCT_UPDATED",
+            "PRODUCT",
+            saved.getSlug(),
+            "Producto editado: " + saved.getName()
+        );
         return dtoMapper.toProductResponse(saved);
     }
 
     @Transactional
-    public void deleteProduct(UUID productId) {
+    public ProductDeleteResponse deleteProduct(UUID productId) {
         Long tenantId = TenantContext.requireTenantId();
         requireClientAdminAllowed(tenantId);
         Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
-        product.setActive(false);
-        productRepository.save(product);
+
+        boolean hasOrders = orderRepository.existsOrderItemsForProduct(productId);
+        boolean hasSubs = subscriptionRepository.existsByVariantProductId(productId);
+        if (hasOrders || hasSubs) {
+            product.setActive(false);
+            productRepository.save(product);
+            auditLogService.recordCurrentRequest(
+                tenantId,
+                resolveCurrentActorEmail(),
+                "PRODUCT_ARCHIVED",
+                "PRODUCT",
+                product.getSlug(),
+                "Producto archivado por tener pedidos o suscripciones previas"
+            );
+            return new ProductDeleteResponse(
+                false,
+                true,
+                "Este producto tiene ventas o suscripciones registradas, por lo que fue archivado para preservar el historial."
+            );
+        }
+
+        String slug = product.getSlug();
+        productRepository.delete(product);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "PRODUCT_DELETED",
+            "PRODUCT",
+            slug,
+            "Producto eliminado definitivamente del catálogo"
+        );
+        return new ProductDeleteResponse(true, false, "Producto eliminado definitivamente del catálogo.");
     }
 
     @Transactional
@@ -362,6 +406,12 @@ public class AdminDispatchService {
             order.setOrderStatus(OrderStatus.OUT_FOR_DELIVERY);
         } else if (request.deliveryStatus() == DeliveryStatus.DELIVERED) {
             order.setOrderStatus(OrderStatus.DELIVERED);
+            if (order.getDeliveredAt() == null) {
+                order.setDeliveredAt(OffsetDateTime.now(clock));
+            }
+        }
+        if (order.getDeliveryToken() == null || order.getDeliveryToken().isBlank()) {
+            order.setDeliveryToken(Order.generateSecureDeliveryToken());
         }
 
         Order saved = orderRepository.save(order);
@@ -375,6 +425,142 @@ public class AdminDispatchService {
                 + (saved.getDriverName() != null ? " | Repartidor=" + saved.getDriverName() : "")
         );
         return dtoMapper.toOrderResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public DriverDeliveryInfoResponse getDriverDeliveryByToken(String token) {
+        Long tenantId = TenantContext.requireTenantId();
+        if (token == null || token.isBlank()) {
+            throw new ResourceNotFoundException("Enlace de reparto inválido.");
+        }
+        Order order = orderRepository.findByTenantIdAndDeliveryToken(tenantId, token.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("Enlace de entrega no encontrado o pertenece a otra tienda."));
+
+        String storeName = tenantRepository.findById(tenantId)
+            .map(Tenant::getName)
+            .orElse("Tienda Online");
+        return toDriverDeliveryInfo(order, storeName);
+    }
+
+    @Transactional
+    public DriverDeliveryInfoResponse confirmDriverDelivery(String token, ConfirmDriverDeliveryRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        if (token == null || token.isBlank()) {
+            throw new ResourceNotFoundException("Enlace de reparto inválido.");
+        }
+        Order order = orderRepository.findByTenantIdAndDeliveryToken(tenantId, token.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("Enlace de entrega no encontrado o pertenece a otra tienda."));
+
+        String storeName = tenantRepository.findById(tenantId)
+            .map(Tenant::getName)
+            .orElse("Tienda Online");
+
+        if (order.getOrderStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessValidationException("Esta orden fue anulada y no puede confirmarse como entregada.");
+        }
+
+        if (order.getDeliveryStatus() == DeliveryStatus.DELIVERED) {
+            return toDriverDeliveryInfo(order, storeName);
+        }
+
+        String rawConfirmedBy = request != null ? inputSanitizer.sanitizePlainText(request.confirmedBy()) : null;
+        String effectiveConfirmedBy = (rawConfirmedBy != null && !rawConfirmedBy.isBlank())
+            ? rawConfirmedBy
+            : (order.getDriverName() != null && !order.getDriverName().isBlank() ? order.getDriverName() : "Repartidor");
+
+        if (request != null && request.notes() != null && !request.notes().isBlank()) {
+            String cleanNote = inputSanitizer.sanitizePlainText(request.notes());
+            String existingNotes = order.getDeliveryNotes();
+            order.setDeliveryNotes(
+                existingNotes != null && !existingNotes.isBlank()
+                    ? existingNotes + " | Entrega: " + cleanNote
+                    : cleanNote
+            );
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        order.setDeliveryStatus(DeliveryStatus.DELIVERED);
+        order.setOrderStatus(OrderStatus.DELIVERED);
+        order.setDeliveredAt(now);
+        order.setDeliveryConfirmedBy(effectiveConfirmedBy);
+
+        boolean settledOnDelivery = false;
+        PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId())
+            .orElse(null);
+        if (tx != null
+            && (tx.getPaymentMethod() == PaymentMethod.CASH_ON_DELIVERY
+                || tx.getPaymentMethod() == PaymentMethod.POS_ON_DELIVERY)
+            && tx.getStatus() != PaymentStatus.APPROVED) {
+            tx.setStatus(PaymentStatus.APPROVED);
+            tx.setTransactionDate(now);
+            tx.setAuthorizationCode("COD-" + order.getOrderNumber());
+            paymentTransactionRepository.save(tx);
+            settledOnDelivery = true;
+        }
+
+        Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            effectiveConfirmedBy,
+            "DELIVERY_CONFIRMED_BY_DRIVER",
+            "ORDER",
+            saved.getOrderNumber(),
+            settledOnDelivery
+                ? "Entrega y cobro en destino confirmados por " + effectiveConfirmedBy
+                : "Entrega confirmada en terreno por " + effectiveConfirmedBy
+        );
+
+        return toDriverDeliveryInfo(saved, storeName);
+    }
+
+    private DriverDeliveryInfoResponse toDriverDeliveryInfo(Order order, String storeName) {
+        PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId())
+            .orElse(order.getPaymentTransactions().isEmpty() ? null : order.getPaymentTransactions().getFirst());
+
+        PaymentMethod method = tx != null ? tx.getPaymentMethod() : PaymentMethod.WEBPAY_PLUS;
+        PaymentStatus paymentStatus = tx != null ? tx.getStatus() : PaymentStatus.PENDING;
+        boolean mustCollect = (method == PaymentMethod.CASH_ON_DELIVERY || method == PaymentMethod.POS_ON_DELIVERY)
+            && paymentStatus != PaymentStatus.APPROVED
+            && order.getOrderStatus() != OrderStatus.CANCELLED;
+        int amountToCollect = mustCollect ? order.getTotalClp() : 0;
+
+        List<OrderItemResponse> itemDtos = order.getItems().stream()
+            .map(item -> new OrderItemResponse(
+                item.getId(),
+                item.getVariant().getId(),
+                item.getVariant().getProduct().getName(),
+                item.getVariant().getProduct().getBrand(),
+                item.getVariant().getWeightKg(),
+                item.getVariant().getSku(),
+                item.getQuantity(),
+                item.getUnitPriceClp(),
+                item.getUnitPriceClp() * item.getQuantity(),
+                item.isSubscription()
+            ))
+            .toList();
+
+        return new DriverDeliveryInfoResponse(
+            order.getOrderNumber(),
+            storeName,
+            order.getCustomerName(),
+            order.getCustomerWhatsapp(),
+            order.getShippingAddress(),
+            order.getCommune(),
+            order.getDeliveryType(),
+            order.getScheduledDeliveryDate(),
+            order.getDeliveryTimeWindow(),
+            order.getOrderStatus(),
+            order.getDeliveryStatus(),
+            method,
+            paymentStatus,
+            order.getTotalClp(),
+            amountToCollect,
+            order.getDriverName(),
+            order.getDeliveryNotes(),
+            order.getDeliveredAt(),
+            order.getDeliveryConfirmedBy(),
+            itemDtos
+        );
     }
 
     @Transactional

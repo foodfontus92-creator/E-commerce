@@ -19,6 +19,12 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     Optional<Order> findByTenantIdAndOrderNumber(Long tenantId, String orderNumber);
 
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
+    Optional<Order> findByTenantIdAndDeliveryToken(Long tenantId, String deliveryToken);
+
+    @Query("select count(oi) > 0 from OrderItem oi where oi.variant.product.id = :productId")
+    boolean existsOrderItemsForProduct(@Param("productId") UUID productId);
+
+    @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product"})
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findDetailedById(@Param("id") UUID id);
 

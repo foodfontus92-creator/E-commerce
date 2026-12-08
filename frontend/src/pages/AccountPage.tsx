@@ -17,11 +17,16 @@ import {
   DELIVERY_STATUS_LABEL,
   ORDER_STATUS_LABEL,
   PAYMENT_STATUS_LABEL,
-  RM_COMMUNES,
   formatClp,
   formatWeight,
   isValidChileanWhatsapp,
 } from '../lib/format';
+import {
+  CHILE_REGIONS,
+  DEFAULT_REGION_NAME,
+  findRegionByCommune,
+  getCommunesForRegion,
+} from '../data/chileLocations';
 import { useAuthStore } from '../store/useAuthStore';
 import type {
   ChangePasswordPayload,
@@ -47,8 +52,10 @@ export function AccountPage() {
   const [fullName, setFullName] = useState('');
   const [phoneWhatsapp, setPhoneWhatsapp] = useState('+569');
   const [address, setAddress] = useState('');
+  const [region, setRegion] = useState(DEFAULT_REGION_NAME);
   const [commune, setCommune] = useState('Providencia');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [confirmPauseSubId, setConfirmPauseSubId] = useState<string | null>(null);
 
   // Cambio de contraseña
   const [currentPassword, setCurrentPassword] = useState('');
@@ -61,7 +68,9 @@ export function AccountPage() {
     setFullName(user.fullName);
     setPhoneWhatsapp(user.phoneWhatsapp);
     setAddress(user.address ?? '');
-    setCommune(user.commune || 'Providencia');
+    const detectedRegion = findRegionByCommune(user.commune);
+    setRegion(detectedRegion);
+    setCommune(user.commune || getCommunesForRegion(detectedRegion)[0] || 'Providencia');
 
     Promise.all([
       api.get<OrderResponse[]>('/orders/my-orders'),
@@ -387,6 +396,40 @@ export function AccountPage() {
                     {sub.discountPercent}%) · Próximo ciclo: {sub.nextBillingDate}
                   </p>
 
+                  {!sub.active && (
+                    <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                      Suscripción pausada: no se generarán cobros ni despachos automáticos hasta reactivarla.
+                    </p>
+                  )}
+
+                  {confirmPauseSubId === sub.id && sub.active && (
+                    <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <p className="font-bold">¿Pausar suscripción mensual?</p>
+                      <p className="mt-0.5 text-[11px]">
+                        Mientras esté pausada, no se generarán cobros ni despachos automáticos. Puedes reactivarla cuando quieras.
+                      </p>
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await updateSubscription(sub.id, { active: false });
+                            setConfirmPauseSubId(null);
+                          }}
+                          className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-amber-700"
+                        >
+                          Confirmar pausa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmPauseSubId(null)}
+                          className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-900"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <select
                       value={sub.preferredDeliveryDay}
@@ -402,13 +445,23 @@ export function AccountPage() {
                       <option value="FRIDAY">Día preferido: Viernes</option>
                     </select>
 
-                    <button
-                      type="button"
-                      onClick={() => void updateSubscription(sub.id, { active: !sub.active })}
-                      className="rounded-xl border border-sage-200 px-3 py-1.5 text-xs font-bold text-ink hover:bg-oat"
-                    >
-                      {sub.active ? 'Pausar' : 'Reactivar'}
-                    </button>
+                    {sub.active ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPauseSubId(sub.id)}
+                        className="rounded-xl border border-sage-200 px-3 py-1.5 text-xs font-bold text-ink hover:border-amber-300 hover:bg-amber-50"
+                      >
+                        Pausar suscripción
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void updateSubscription(sub.id, { active: true })}
+                        className="rounded-xl bg-sage-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-sage-600"
+                      >
+                        Reactivar suscripción
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -459,20 +512,38 @@ export function AccountPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
+              <label className="block text-xs font-bold text-ink/75">Región</label>
+              <select
+                value={region}
+                onChange={(e) => {
+                  const nextRegion = e.target.value;
+                  setRegion(nextRegion);
+                  setCommune(getCommunesForRegion(nextRegion)[0] ?? '');
+                }}
+                className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
+              >
+                {CHILE_REGIONS.map((r) => (
+                  <option key={r.code} value={r.name}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label className="block text-xs font-bold text-ink/75">Comuna</label>
               <select
                 value={commune}
                 onChange={(e) => setCommune(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-sage-200 bg-oat px-3 py-2.5 text-sm font-semibold focus:border-sage-500 focus:outline-none"
               >
-                {RM_COMMUNES.map((c) => (
+                {getCommunesForRegion(region).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
               </select>
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-ink/75">Dirección habitual</label>
               <input
                 type="text"
