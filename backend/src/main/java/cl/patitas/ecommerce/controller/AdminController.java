@@ -55,6 +55,15 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/products/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> toggleProductActive(
+        @PathVariable UUID id,
+        @Valid @RequestBody ToggleActiveRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.toggleProductActive(id, request.active()));
+    }
+
     @PostMapping("/products/{id}/variants")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductVariantResponse> addVariant(
@@ -79,6 +88,12 @@ public class AdminController {
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<List<OrderResponse>> listAllOrders() {
         return ResponseEntity.ok(adminDispatchService.listAllOrders());
+    }
+
+    @GetMapping("/orders/summary")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<OrderSummaryResponse> getOrdersSummary() {
+        return ResponseEntity.ok(adminDispatchService.getOrdersSummary());
     }
 
     @PatchMapping("/orders/{id}/status")

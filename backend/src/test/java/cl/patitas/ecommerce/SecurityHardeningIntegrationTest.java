@@ -86,6 +86,7 @@ class SecurityHardeningIntegrationTest {
     private User customerA;
     private User customerB;
     private User adminUser;
+    private UUID productId;
     private UUID variantId;
     private UUID subscriptionAId;
 
@@ -135,6 +136,7 @@ class SecurityHardeningIntegrationTest {
         product.addVariant(variant);
 
         Product saved = productRepository.save(product);
+        productId = saved.getId();
         variantId = saved.getVariants().getFirst().getId();
 
         Subscription subA = new Subscription();
@@ -652,12 +654,106 @@ class SecurityHardeningIntegrationTest {
                 .content("{\"fullName\":\"X\",\"email\":\"x@test.cl\",\"password\":\"StrongPass2026!\",\"phoneWhatsapp\":\"+56911112222\",\"role\":\"ROLE_ADMIN\"}"))
             .andExpect(status().isForbidden());
 
+        mockMvc.perform(get("/api/v1/admin/orders/summary").cookie(operatorCookies))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/v1/admin/products/" + productId + "/active")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":false}"))
+            .andExpect(status().isForbidden());
+
         // Operador tampoco puede realizar compras como cliente -> 403 Forbidden
         mockMvc.perform(post("/api/v1/orders")
                 .cookie(operatorCookies)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(orderBody))
             .andExpect(status().isForbidden());
+
+        // Admin sí accede a resumen de órdenes y toggle de estado de producto
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+        mockMvc.perform(get("/api/v1/admin/orders/summary").cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalOrders").value(1));
+
+        mockMvc.perform(patch("/api/v1/admin/products/" + productId + "/active")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(false));
+    }
+
+    @Test
+    void validatesCartPricesStockAndCouponsServerSide() throws Exception {
+        Coupon coupon = new Coupon();
+        coupon.setTenantId(patitasTenantId);
+        coupon.setCode("VAL10");
+        coupon.setDescription("10% test");
+        coupon.setDiscountType(CouponDiscountType.PERCENTAGE);
+        coupon.setDiscountValue(10);
+        coupon.setMinOrderClp(1000);
+        coupon.setActive(true);
+        couponRepository.save(coupon);
+
+        // 1. Validación válida con cupón real
+        mockMvc.perform(post("/api/v1/orders/cart/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "deliveryType": "DELIVERY",
+                      "couponCode": "val10",
+                      "items": [
+                        { "variantId": "%s", "quantity": 1, "isSubscription": false }
+                      ]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.valid").value(true))
+            .andExpect(jsonPath("$.subtotalClp").value(80000))
+            .andExpect(jsonPath("$.discountClp").value(8000))
+            .andExpect(jsonPath("$.shippingCostClp").value(0))
+            .andExpect(jsonPath("$.totalClp").value(72000))
+            .andExpect(jsonPath("$.couponValid").value(true));
+
+        // 2. Exceso de stock -> valid=false
+        mockMvc.perform(post("/api/v1/orders/cart/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "deliveryType": "STORE_PICKUP",
+                      "items": [
+                        { "variantId": "%s", "quantity": 50, "isSubscription": false }
+                      ]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.valid").value(false))
+            .andExpect(jsonPath("$.items[0].available").value(false));
+
+        // 3. Aislamiento cross-tenant en validación de carrito
+        tenantRepository.findBySlugIgnoreCase("otra-tienda-cart").orElseGet(() -> {
+            Tenant t = new Tenant();
+            t.setSlug("otra-tienda-cart");
+            t.setName("Otra Tienda");
+            t.setActive(true);
+            return tenantRepository.save(t);
+        });
+
+        mockMvc.perform(post("/api/v1/orders/cart/validate")
+                .header("X-Tenant-Slug", "otra-tienda-cart")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "deliveryType": "STORE_PICKUP",
+                      "items": [
+                        { "variantId": "%s", "quantity": 1, "isSubscription": false }
+                      ]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.valid").value(false))
+            .andExpect(jsonPath("$.items[0].available").value(false));
     }
 
     @Test

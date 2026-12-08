@@ -22,11 +22,13 @@ import {
   formatWeight,
   isValidChileanWhatsapp,
 } from '../lib/format';
-import { computeCartTotals, useCartStore } from '../store/useCartStore';
+import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { canPurchaseWithRole } from '../lib/roles';
 import { DeliverySlotPicker } from '../components/DeliverySlotPicker';
 import type {
   BankDetailsResponse,
+  CartValidationResponse,
   DeliveryType,
   OrderResponse,
   PaymentMethod,
@@ -73,6 +75,9 @@ export function CheckoutPage() {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
 
+  const [cartValidation, setCartValidation] = useState<CartValidationResponse | null>(null);
+  const [validatingCart, setValidatingCart] = useState(false);
+
   useEffect(() => {
     api
       .get<BankDetailsResponse>('/payments/bank-details')
@@ -80,18 +85,55 @@ export function CheckoutPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (items.length === 0) {
+      setCartValidation(null);
+      return;
+    }
+    let active = true;
+    setValidatingCart(true);
+    api
+      .post<CartValidationResponse>('/orders/cart/validate', {
+        deliveryType,
+        couponCode: appliedCoupon?.code || undefined,
+        items: items.map((i) => ({
+          variantId: i.variantId,
+          quantity: i.quantity,
+          isSubscription: i.isSubscription,
+        })),
+      })
+      .then((res) => {
+        if (active) setCartValidation(res.data);
+      })
+      .catch(() => {
+        if (active) setCartValidation(null);
+      })
+      .finally(() => {
+        if (active) setValidatingCart(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [items, deliveryType, appliedCoupon?.code]);
+
   const isStorePickup = deliveryType === 'STORE_PICKUP';
   const totals = computeCartTotals(items, isStorePickup);
-  const couponDiscountClp = appliedCoupon?.discountClp ?? 0;
-  const discountedSubtotalClp = Math.max(0, totals.subtotalClp - couponDiscountClp);
-  const effectiveShippingClp =
-    isStorePickup || discountedSubtotalClp >= 45000 ? 0 : totals.shippingCostClp;
-  const finalTotalClp = discountedSubtotalClp + effectiveShippingClp;
+  const displaySubtotalClp = cartValidation?.subtotalClp ?? totals.subtotalClp;
+  const couponDiscountClp = cartValidation
+    ? cartValidation.discountClp
+    : (appliedCoupon?.discountClp ?? 0);
+  const discountedSubtotalClp = Math.max(0, displaySubtotalClp - couponDiscountClp);
+  const effectiveShippingClp = cartValidation
+    ? cartValidation.shippingCostClp
+    : isStorePickup || discountedSubtotalClp >= 45000
+    ? 0
+    : totals.shippingCostClp;
+  const finalTotalClp = cartValidation
+    ? cartValidation.totalClp
+    : discountedSubtotalClp + effectiveShippingClp;
 
-  const isAdminRole =
-    user?.role === 'ROLE_ADMIN' ||
-    user?.role === 'ROLE_OPERATOR' ||
-    user?.role === 'ROLE_SUPER_ADMIN';
+  const isAdminRole = !canPurchaseWithRole(user?.role);
 
   if (!authInitialized) {
     return (
@@ -646,7 +688,7 @@ export function CheckoutPage() {
               )}
               <div className="flex justify-between text-ink/75">
                 <span>Subtotal</span>
-                <span className="font-semibold">{formatClp(totals.subtotalClp)}</span>
+                <span className="font-semibold">{formatClp(displaySubtotalClp)}</span>
               </div>
               {couponDiscountClp > 0 && (
                 <div className="flex justify-between text-xs font-bold text-emerald-700">
@@ -666,9 +708,24 @@ export function CheckoutPage() {
               </div>
             </div>
 
+            {cartValidation && !cartValidation.valid && (
+              <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                <p className="font-extrabold">Revisa el stock disponible antes de confirmar:</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {cartValidation.items
+                    .filter((l) => !l.available)
+                    .map((l) => (
+                      <li key={l.variantId}>
+                        {l.productName || 'Producto'}: {l.message}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || validatingCart || (cartValidation !== null && !cartValidation.valid)}
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-terracotta-500 px-6 py-4 text-sm font-extrabold text-white shadow-md transition hover:bg-terracotta-600 disabled:opacity-60"
             >
               <Lock className="h-4 w-4" />

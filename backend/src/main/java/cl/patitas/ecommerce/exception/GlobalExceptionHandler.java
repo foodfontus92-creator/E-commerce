@@ -78,6 +78,18 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI(), null);
     }
 
+    @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
+    public ResponseEntity<ApiErrorResponse> handleIllegalStateOrArgument(
+        RuntimeException ex,
+        HttpServletRequest request
+    ) {
+        log.warn("Regla de negocio en {}: {}", request.getRequestURI(), ex.getMessage());
+        String safeMessage = (ex.getMessage() != null && !ex.getMessage().isBlank())
+            ? ex.getMessage()
+            : "La operación solicitada no cumple las reglas de validación vigentes.";
+        return buildResponse(HttpStatus.BAD_REQUEST, safeMessage, request.getRequestURI(), null);
+    }
+
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<ApiErrorResponse> handleInsufficientStock(
         InsufficientStockException ex,

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class ProductService {
@@ -37,6 +38,18 @@ public class ProductService {
         String brand,
         String search
     ) {
+        return listActiveProducts(petType, lifeStage, foodType, brand, search, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductResponse> listActiveProducts(
+        PetType petType,
+        LifeStage lifeStage,
+        FoodType foodType,
+        String brand,
+        String search,
+        UUID categoryId
+    ) {
         Long tenantId = TenantContext.requireTenantId();
 
         Specification<Product> spec = (root, query, cb) -> {
@@ -52,6 +65,9 @@ public class ProductService {
             }
             if (foodType != null) {
                 predicates.add(cb.equal(root.get("foodType"), foodType));
+            }
+            if (categoryId != null) {
+                predicates.add(cb.equal(root.get("category").get("id"), categoryId));
             }
             if (brand != null && !brand.isBlank()) {
                 predicates.add(cb.equal(cb.lower(root.get("brand")), brand.trim().toLowerCase(Locale.ROOT)));

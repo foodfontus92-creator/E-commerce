@@ -140,4 +140,39 @@ public final class OrderDtos {
         OffsetDateTime createdAt,
         List<OrderItemResponse> items
     ) {}
+
+    public record ValidateCartRequest(
+        DeliveryType deliveryType,
+
+        @Size(max = 40)
+        String couponCode,
+
+        @NotEmpty(message = "El carrito no puede estar vacío.")
+        @Valid
+        List<OrderItemRequest> items
+    ) {}
+
+    public record ValidatedCartLineResponse(
+        UUID variantId,
+        String productName,
+        String brand,
+        BigDecimal weightKg,
+        Integer requestedQuantity,
+        Integer availableStock,
+        Integer unitPriceClp,
+        Integer lineSubtotalClp,
+        boolean available,
+        String message
+    ) {}
+
+    public record CartValidationResponse(
+        boolean valid,
+        Integer subtotalClp,
+        Integer discountClp,
+        Integer shippingCostClp,
+        Integer totalClp,
+        Boolean couponValid,
+        String couponMessage,
+        List<ValidatedCartLineResponse> items
+    ) {}
 }

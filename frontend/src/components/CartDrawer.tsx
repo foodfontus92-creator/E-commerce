@@ -2,11 +2,14 @@ import { useNavigate } from 'react-router-dom';
 import { X, Trash2, Plus, Minus, RefreshCw, Truck, ArrowRight, ShoppingBag, Lock } from 'lucide-react';
 import { useCartStore, computeCartTotals } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import { canPurchaseWithRole } from '../lib/roles';
 import { FREE_SHIPPING_THRESHOLD_CLP, formatClp, formatWeight } from '../lib/format';
 
 export function CartDrawer() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  const primaryColor = useTenantStore((s) => s.primaryColor) || 'var(--color-primary)';
   const {
     items,
     drawerOpen,
@@ -14,10 +17,10 @@ export function CartDrawer() {
     updateQuantity,
     toggleItemSubscription,
     removeItem,
+    clearCart,
   } = useCartStore();
 
-  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
-  if (!drawerOpen || isAdminRole) return null;
+  if (!drawerOpen || !canPurchaseWithRole(user?.role)) return null;
 
   const totals = computeCartTotals(items);
   const progressPct = Math.min(
@@ -72,8 +75,8 @@ export function CartDrawer() {
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-sage-200">
             <div
-              className="h-full rounded-full bg-sage-500 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${progressPct}%`, backgroundColor: primaryColor }}
             />
           </div>
         </div>
@@ -220,14 +223,24 @@ export function CartDrawer() {
               </p>
             )}
 
-            <button
-              type="button"
-              onClick={handleCheckout}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-sage-600"
-            >
-              <span>{user ? 'Finalizar compra / Pagar' : 'Iniciar sesión para pagar'}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={clearCart}
+                className="rounded-2xl border border-sage-200 bg-white px-4 py-3.5 text-xs font-bold text-ink/75 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+              >
+                Vaciar
+              </button>
+              <button
+                type="button"
+                onClick={handleCheckout}
+                style={{ backgroundColor: primaryColor }}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:opacity-90"
+              >
+                <span>{user ? 'Finalizar compra / Pagar' : 'Iniciar sesión para pagar'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         )}
       </aside>

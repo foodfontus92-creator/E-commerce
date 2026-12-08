@@ -164,6 +164,25 @@ public class AdminDispatchService {
     }
 
     @Transactional
+    public ProductResponse toggleProductActive(UUID productId, boolean active) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
+        product.setActive(active);
+        Product saved = productRepository.save(product);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "PRODUCT_STATUS_CHANGED",
+            "PRODUCT",
+            saved.getSlug(),
+            "active=" + active
+        );
+        return dtoMapper.toProductResponse(saved);
+    }
+
+    @Transactional
     public ProductVariantResponse addVariant(UUID productId, VariantUpsertRequest request) {
         Long tenantId = TenantContext.requireTenantId();
         requireClientAdminAllowed(tenantId);
@@ -220,6 +239,54 @@ public class AdminDispatchService {
         return orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId).stream()
             .map(dtoMapper::toOrderResponse)
             .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public OrderSummaryResponse getOrdersSummary() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        List<Order> orders = orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId);
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        long paidRevenueClp = 0L;
+        long pendingPaymentCount = 0L;
+        long inDeliveryCount = 0L;
+        long deliveredCount = 0L;
+
+        for (Order o : orders) {
+            String statusKey = o.getOrderStatus() != null ? o.getOrderStatus().name() : "UNKNOWN";
+            byStatus.merge(statusKey, 1L, Long::sum);
+
+            boolean hasApprovedPayment = o.getPaymentTransactions().stream()
+                .anyMatch(tx -> tx.getStatus() == PaymentStatus.APPROVED);
+
+            if (o.getOrderStatus() != OrderStatus.CANCELLED && (
+                hasApprovedPayment
+                    || o.getOrderStatus() == OrderStatus.CONFIRMED
+                    || o.getOrderStatus() == OrderStatus.PREPARING
+                    || o.getOrderStatus() == OrderStatus.OUT_FOR_DELIVERY
+                    || o.getOrderStatus() == OrderStatus.DELIVERED
+            )) {
+                paidRevenueClp += o.getTotalClp() != null ? o.getTotalClp().longValue() : 0L;
+            }
+            if (!hasApprovedPayment && o.getOrderStatus() == OrderStatus.CREATED) {
+                pendingPaymentCount++;
+            }
+            if (o.getOrderStatus() == OrderStatus.PREPARING || o.getOrderStatus() == OrderStatus.OUT_FOR_DELIVERY) {
+                inDeliveryCount++;
+            }
+            if (o.getOrderStatus() == OrderStatus.DELIVERED) {
+                deliveredCount++;
+            }
+        }
+
+        return new OrderSummaryResponse(
+            orders.size(),
+            byStatus,
+            paidRevenueClp,
+            pendingPaymentCount,
+            inDeliveryCount,
+            deliveredCount
+        );
     }
 
     @Transactional

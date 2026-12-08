@@ -18,13 +18,17 @@ import {
 } from '../lib/format';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import { canPurchaseWithRole } from '../lib/roles';
 import type { Product } from '../types/api';
 
 export function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const addItem = useCartStore((s) => s.addItem);
   const user = useAuthStore((s) => s.user);
-  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  const primaryColor = useTenantStore((s) => s.primaryColor) || 'var(--color-primary)';
+  const canPurchase = canPurchaseWithRole(user?.role);
+  const isStaffView = !canPurchase;
 
   const [product, setProduct] = useState<Product | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
@@ -78,14 +82,14 @@ export function ProductDetailPage() {
 
   const outOfStock = selectedVariant.stock <= 0;
   const activeUnitPrice =
-    !isAdminRole && isSubscription
+    canPurchase && isSubscription
       ? selectedVariant.subscriptionPriceClp
       : selectedVariant.priceClp;
   const totalClp = activeUnitPrice * quantity;
   const perKg = formatPricePerKg(activeUnitPrice, selectedVariant.weightKg);
 
   const handleAdd = () => {
-    if (outOfStock || isAdminRole) return;
+    if (outOfStock || isStaffView) return;
     addItem(product, selectedVariant, isSubscription, quantity);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1200);
@@ -187,7 +191,7 @@ export function ProductDetailPage() {
           </div>
 
           {/* Suscripción y Selector Rápido de Cantidad */}
-          {!isAdminRole && (
+          {canPurchase && (
             <div className="mt-5 space-y-4">
               <button
                 type="button"
@@ -280,17 +284,18 @@ export function ProductDetailPage() {
           )}
 
           <div className="mt-6">
-            {!isAdminRole ? (
+            {canPurchase ? (
               <button
                 type="button"
                 disabled={outOfStock}
                 onClick={handleAdd}
+                style={!outOfStock && !justAdded ? { backgroundColor: primaryColor } : undefined}
                 className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-sm font-extrabold shadow-sm transition ${
                   outOfStock
                     ? 'cursor-not-allowed bg-gray-200 text-gray-500'
                     : justAdded
-                    ? 'bg-sage-700 text-white'
-                    : 'bg-sage-500 text-white hover:bg-sage-600'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-white hover:opacity-90'
                 }`}
               >
                 {justAdded ? <Check className="h-5 w-5" /> : <ShoppingCart className="h-5 w-5" />}

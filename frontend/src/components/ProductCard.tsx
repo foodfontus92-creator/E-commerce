@@ -10,6 +10,8 @@ import {
 } from '../lib/format';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import { canPurchaseWithRole } from '../lib/roles';
 
 interface ProductCardProps {
   product: Product;
@@ -18,7 +20,9 @@ interface ProductCardProps {
 export function ProductCard({ product }: ProductCardProps) {
   const addItem = useCartStore((s) => s.addItem);
   const user = useAuthStore((s) => s.user);
-  const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+  const primaryColor = useTenantStore((s) => s.primaryColor) || 'var(--color-primary)';
+  const canPurchase = canPurchaseWithRole(user?.role);
+  const isStaffView = !canPurchase;
 
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     product.variants[0]?.id ?? ''
@@ -40,7 +44,7 @@ export function ProductCard({ product }: ProductCardProps) {
 
   const outOfStock = selectedVariant.stock <= 0;
   const perKgLabel = formatPricePerKg(
-    isAdminRole ? selectedVariant.priceClp : activePrice,
+    isStaffView ? selectedVariant.priceClp : activePrice,
     selectedVariant.weightKg
   );
   const isBulkVariant = selectedVariant.weightKg >= 10;
@@ -51,7 +55,7 @@ export function ProductCard({ product }: ProductCardProps) {
   };
 
   const handleAdd = () => {
-    if (outOfStock) return;
+    if (outOfStock || !canPurchase) return;
     addItem(product, selectedVariant, isSubscription, quantity);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1200);
@@ -90,9 +94,16 @@ export function ProductCard({ product }: ProductCardProps) {
 
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-sage-600">
-            {product.brand}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-sage-600">
+              {product.brand}
+            </span>
+            {product.categoryName && (
+              <span className="rounded-full bg-sand px-2 py-0.5 text-[10px] font-bold text-ink/75">
+                {product.categoryName}
+              </span>
+            )}
+          </div>
           <span
             className={`text-xs font-semibold ${
               outOfStock
@@ -138,9 +149,10 @@ export function ProductCard({ product }: ProductCardProps) {
                   key={variant.id}
                   type="button"
                   onClick={() => handleSelectVariant(variant.id, variant.stock)}
+                  style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
                   className={`rounded-xl border px-2.5 py-2 text-left transition ${
                     active
-                      ? 'border-sage-600 bg-sage-500 text-white shadow-sm'
+                      ? 'text-white shadow-sm'
                       : 'border-sage-200 bg-oat text-ink hover:border-sage-500'
                   } ${variant.stock <= 0 ? 'opacity-50' : ''}`}
                 >
@@ -176,7 +188,7 @@ export function ProductCard({ product }: ProductCardProps) {
         </div>
 
         {/* Toggle de suscripción mensual */}
-        {!isAdminRole && (
+        {canPurchase && (
           <button
             type="button"
             onClick={() => setIsSubscription((prev) => !prev)}
@@ -216,22 +228,22 @@ export function ProductCard({ product }: ProductCardProps) {
         <div className="mt-auto space-y-3 pt-4">
           <div className="flex items-end justify-between gap-2">
             <div>
-              {isSubscription && !isAdminRole && (
+              {isSubscription && canPurchase && (
                 <span className="block text-xs font-semibold text-ink/45 line-through">
                   {formatClp(selectedVariant.priceClp)}
                 </span>
               )}
               <span className="text-2xl font-extrabold tracking-tight text-ink">
-                {formatClp((isAdminRole ? selectedVariant.priceClp : activePrice) * quantity)}
+                {formatClp((isStaffView ? selectedVariant.priceClp : activePrice) * quantity)}
               </span>
               {quantity > 1 && (
                 <span className="block text-[11px] font-semibold text-ink/60">
-                  {quantity} × {formatClp(isAdminRole ? selectedVariant.priceClp : activePrice)}
+                  {quantity} × {formatClp(isStaffView ? selectedVariant.priceClp : activePrice)}
                 </span>
               )}
             </div>
 
-            {!isAdminRole && !outOfStock && (
+            {canPurchase && !outOfStock && (
               <div className="inline-flex items-center rounded-xl border border-sage-200 bg-oat">
                 <button
                   type="button"
@@ -256,17 +268,18 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          {!isAdminRole ? (
+          {canPurchase ? (
             <button
               type="button"
               disabled={outOfStock}
               onClick={handleAdd}
+              style={!outOfStock && !justAdded ? { backgroundColor: primaryColor } : undefined}
               className={`flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-sm transition ${
                 outOfStock
                   ? 'cursor-not-allowed bg-gray-200 text-gray-500'
                   : justAdded
-                  ? 'bg-sage-700 text-white'
-                  : 'bg-sage-500 text-white hover:bg-sage-600'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-white hover:opacity-90'
               }`}
             >
               {justAdded ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}

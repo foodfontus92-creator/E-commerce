@@ -5,10 +5,13 @@ import cl.patitas.ecommerce.config.DeliveryProperties;
 import cl.patitas.ecommerce.config.StoreProperties;
 import cl.patitas.ecommerce.domain.entity.*;
 import cl.patitas.ecommerce.domain.enums.*;
+import cl.patitas.ecommerce.dto.OrderDtos.CartValidationResponse;
 import cl.patitas.ecommerce.dto.OrderDtos.CreateOrderRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderItemRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.OrderDtos.PublicOrderTrackingResponse;
+import cl.patitas.ecommerce.dto.OrderDtos.ValidateCartRequest;
+import cl.patitas.ecommerce.dto.OrderDtos.ValidatedCartLineResponse;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.InsufficientStockException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
@@ -285,6 +288,99 @@ public class OrderService {
         return orderRepository.findByTenantIdAndUserIdOrderByCreatedAtDesc(tenantId, userId).stream()
             .map(dtoMapper::toOrderResponse)
             .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CartValidationResponse validateCart(ValidateCartRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        List<ValidatedCartLineResponse> lines = new java.util.ArrayList<>();
+        boolean allValid = true;
+        int subtotalClp = 0;
+
+        for (OrderItemRequest itemReq : request.items()) {
+            ProductVariant variant = variantRepository.findById(itemReq.variantId())
+                .filter(v -> tenantId.equals(v.getProduct().getTenantId()))
+                .orElse(null);
+
+            if (variant == null) {
+                allValid = false;
+                lines.add(new ValidatedCartLineResponse(
+                    itemReq.variantId(), null, null, null,
+                    itemReq.quantity(), 0, 0, 0, false,
+                    "Producto no disponible en esta tienda."
+                ));
+                continue;
+            }
+
+            Product product = variant.getProduct();
+            int unitPrice = itemReq.isSubscription()
+                ? variant.calculateSubscriptionPriceClp()
+                : variant.getPriceClp();
+            int lineSubtotal = Math.multiplyExact(unitPrice, itemReq.quantity());
+
+            if (!product.isActive()) {
+                allValid = false;
+                lines.add(new ValidatedCartLineResponse(
+                    variant.getId(), product.getName(), product.getBrand(), variant.getWeightKg(),
+                    itemReq.quantity(), variant.getStock(), unitPrice, lineSubtotal, false,
+                    "Producto deshabilitado temporalmente."
+                ));
+                continue;
+            }
+
+            boolean available = variant.getStock() >= itemReq.quantity();
+            if (!available) {
+                allValid = false;
+            }
+            subtotalClp = Math.addExact(subtotalClp, lineSubtotal);
+            lines.add(new ValidatedCartLineResponse(
+                variant.getId(),
+                product.getName(),
+                product.getBrand(),
+                variant.getWeightKg(),
+                itemReq.quantity(),
+                variant.getStock(),
+                unitPrice,
+                lineSubtotal,
+                available,
+                available ? "OK" : "Stock insuficiente (disponible: " + variant.getStock() + ")"
+            ));
+        }
+
+        int discountClp = 0;
+        Boolean couponValid = null;
+        String couponMessage = null;
+        if (!isBlank(request.couponCode())) {
+            String normalizedCode = couponService.normalizeCode(request.couponCode());
+            try {
+                Coupon coupon = couponRepository.findByTenantIdAndCodeIgnoreCase(tenantId, normalizedCode)
+                    .orElseThrow(() -> new BusinessValidationException("El código promocional no existe en esta tienda."));
+                discountClp = couponService.validateAndComputeDiscount(coupon, subtotalClp);
+                couponValid = true;
+                couponMessage = "Cupón aplicado correctamente.";
+            } catch (BusinessValidationException ex) {
+                couponValid = false;
+                couponMessage = ex.getMessage();
+            }
+        }
+
+        int discountedSubtotal = Math.max(0, subtotalClp - discountClp);
+        boolean isStorePickup = request.deliveryType() == DeliveryType.STORE_PICKUP;
+        int shippingCostClp = (isStorePickup || discountedSubtotal >= deliveryProperties.freeShippingThresholdClp())
+            ? 0
+            : deliveryProperties.shippingCostClp();
+        int totalClp = Math.addExact(discountedSubtotal, shippingCostClp);
+
+        return new CartValidationResponse(
+            allValid,
+            subtotalClp,
+            discountClp,
+            shippingCostClp,
+            totalClp,
+            couponValid,
+            couponMessage,
+            lines
+        );
     }
 
     private String generateOrderNumber() {

@@ -549,3 +549,36 @@ export interface AuditLogItem {
   ipAddress: string | null;
   timestamp: string;
 }
+
+export interface ValidatedCartLine {
+  variantId: string;
+  productName: string | null;
+  brand: string | null;
+  weightKg: number | null;
+  requestedQuantity: number;
+  availableStock: number;
+  unitPriceClp: number;
+  lineSubtotalClp: number;
+  available: boolean;
+  message: string;
+}
+
+export interface CartValidationResponse {
+  valid: boolean;
+  subtotalClp: number;
+  discountClp: number;
+  shippingCostClp: number;
+  totalClp: number;
+  couponValid: boolean | null;
+  couponMessage: string | null;
+  items: ValidatedCartLine[];
+}
+
+export interface OrderSummaryResponse {
+  totalOrders: number;
+  countByStatus: Record<string, number>;
+  paidRevenueClp: number;
+  pendingPaymentCount: number;
+  inDeliveryCount: number;
+  deliveredCount: number;
+}

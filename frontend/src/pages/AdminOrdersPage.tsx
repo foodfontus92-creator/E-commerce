@@ -68,6 +68,8 @@ export function AdminOrdersPanel({
 }: AdminOrdersPanelProps) {
   const [drafts, setDrafts] = useState<Record<string, DriverDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
+  const [orderQuery, setOrderQuery] = useState('');
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -133,9 +135,53 @@ export function AdminOrdersPanel({
     );
   }
 
+  const normalizedQuery = orderQuery.trim().toLowerCase();
+  const visibleOrders = orders.filter((order) => {
+    const matchesStatus = statusFilter === 'ALL' || order.orderStatus === statusFilter;
+    const matchesQuery =
+      !normalizedQuery ||
+      order.orderNumber.toLowerCase().includes(normalizedQuery) ||
+      order.customerName.toLowerCase().includes(normalizedQuery) ||
+      (order.commune ?? '').toLowerCase().includes(normalizedQuery);
+    return matchesStatus && matchesQuery;
+  });
+
   return (
     <div className="space-y-4">
-      {orders.map((order) => {
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sage-200 bg-white p-4 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap gap-1.5">
+          {(['ALL', 'CREATED', 'CONFIRMED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'] as const).map(
+            (st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                  statusFilter === st
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-sage-200 bg-oat text-ink/75 hover:bg-sand'
+                }`}
+              >
+                {st === 'ALL' ? `Todas (${orders.length})` : ORDER_STATUS_LABEL[st]}
+              </button>
+            )
+          )}
+        </div>
+        <input
+          type="text"
+          value={orderQuery}
+          onChange={(e) => setOrderQuery(e.target.value)}
+          placeholder="Buscar orden, cliente o comuna..."
+          className="w-full rounded-xl border border-sage-200 bg-oat px-3.5 py-2 text-xs text-ink sm:w-64 focus:border-sage-500 focus:outline-none"
+        />
+      </div>
+
+      {visibleOrders.length === 0 ? (
+        <div className="rounded-3xl border border-sage-200 bg-white p-8 text-center text-xs text-ink/65">
+          No hay pedidos que coincidan con el filtro seleccionado.
+        </div>
+      ) : (
+        visibleOrders.map((order) => {
         const draft = getDraft(order);
         const awaitingTransfer =
           order.payment?.paymentMethod === 'BANK_TRANSFER' &&
@@ -371,7 +417,8 @@ export function AdminOrdersPanel({
             </div>
           </div>
         );
-      })}
+        })
+      )}
     </div>
   );
 }

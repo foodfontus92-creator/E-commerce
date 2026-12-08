@@ -44,6 +44,7 @@ import type {
   LifeStage,
   OrderResponse,
   OrderStatus,
+  OrderSummaryResponse,
   PetType,
   Product,
   ProductVariant,
@@ -81,6 +82,7 @@ export function AdminPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [routes, setRoutes] = useState<DispatchRouteResponse | null>(null);
   const [orders, setOrders] = useState<OrderResponse[]>([]);
+  const [orderSummary, setOrderSummary] = useState<OrderSummaryResponse | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
@@ -143,10 +145,11 @@ export function AdminPage() {
         return;
       }
 
-      const [routesRes, ordersRes, prodRes, catRes, couponRes, usersRes, settingsRes] =
+      const [routesRes, ordersRes, summaryRes, prodRes, catRes, couponRes, usersRes, settingsRes] =
         await Promise.all([
           api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
           api.get<OrderResponse[]>('/admin/orders'),
+          api.get<OrderSummaryResponse>('/admin/orders/summary'),
           api.get<Product[]>('/admin/products'),
           api.get<CategoryItem[]>('/admin/categories'),
           api.get<CouponItem[]>('/admin/coupons'),
@@ -155,6 +158,7 @@ export function AdminPage() {
         ]);
       setRoutes(routesRes.data);
       setOrders(ordersRes.data);
+      setOrderSummary(summaryRes.data);
       setProducts(prodRes.data);
       setCategories(catRes.data);
       setCoupons(couponRes.data);
@@ -414,6 +418,17 @@ export function AdminPage() {
     }
   };
 
+  const handleToggleProductActive = async (product: Product) => {
+    setError(null);
+    try {
+      await api.patch(`/admin/products/${product.id}/active`, { active: !product.active });
+      notify(`Producto "${product.name}" ${product.active ? 'desactivado' : 'activado'}.`);
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo actualizar el estado del producto.'));
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -519,20 +534,21 @@ export function AdminPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Ventas Brutas (No anuladas)</span>
+                    <span>Recaudación Confirmada</span>
                     <DollarSign className="h-4 w-4 text-emerald-600" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">
-                    {formatClp(metrics.revenueClp)}
+                    {formatClp(orderSummary?.paidRevenueClp ?? metrics.revenueClp)}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    {metrics.totalOrders} pedidos históricos
+                    {orderSummary?.totalOrders ?? metrics.totalOrders} pedidos totales ·{' '}
+                    {orderSummary?.deliveredCount ?? 0} entregados
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Pedidos por Despachar</span>
+                    <span>Por Despachar / En Ruta</span>
                     <ShoppingBag className="h-4 w-4 text-sky-600" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">
@@ -543,7 +559,7 @@ export function AdminPage() {
                     onClick={() => setTab('orders')}
                     className="mt-1 text-[11px] font-bold text-emerald-700 hover:underline"
                   >
-                    Gestionar repartidores →
+                    {orderSummary?.pendingPaymentCount ?? 0} por confirmar pago →
                   </button>
                 </div>
 
@@ -963,20 +979,36 @@ export function AdminPage() {
                     key={p.id}
                     className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-sm font-extrabold text-slate-900">{p.name}</h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-extrabold text-slate-900">{p.name}</h3>
+                          {p.categoryName && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {p.categoryName}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500">
                           {p.brand} · /{p.slug}
                         </p>
                       </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {p.active ? 'Activo' : 'Inactivo'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {p.active ? 'Activo' : 'Inactivo'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleProductActive(p)}
+                          className="rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          {p.active ? 'Desactivar' : 'Activar'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="mt-4 space-y-2">

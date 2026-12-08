@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/products")
@@ -26,9 +27,12 @@ public class ProductController {
         @RequestParam(required = false) LifeStage lifeStage,
         @RequestParam(required = false) FoodType foodType,
         @RequestParam(required = false) String brand,
-        @RequestParam(required = false) String search
+        @RequestParam(required = false) String search,
+        @RequestParam(required = false) UUID categoryId
     ) {
-        return ResponseEntity.ok(productService.listActiveProducts(petType, lifeStage, foodType, brand, search));
+        return ResponseEntity.ok(
+            productService.listActiveProducts(petType, lifeStage, foodType, brand, search, categoryId)
+        );
     }
 
     @GetMapping("/{slug}")

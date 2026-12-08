@@ -4,6 +4,7 @@ import { AlertTriangle, Lock, RefreshCw, Store } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { CartDrawer } from './components/CartDrawer';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import { HomePage } from './pages/HomePage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { CheckoutPage } from './pages/CheckoutPage';
@@ -216,7 +217,14 @@ function AppShell() {
             <Route path="/seguimiento/:orderNumber" element={<OrderTrackingPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/login" element={<AuthPage />} />
-            <Route path="/account" element={<AccountPage />} />
+            <Route
+              path="/account"
+              element={
+                <ProtectedRoute allowedRoles={['ROLE_CUSTOMER']}>
+                  <AccountPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/orders" element={<AdminOrdersPage />} />
             <Route path="/superadmin" element={<SuperAdminPage />} />

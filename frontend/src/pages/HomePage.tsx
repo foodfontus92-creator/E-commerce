@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { STORE_WHATSAPP, api, extractErrorMessage } from '../lib/api';
 import { normalizeWhatsappDigits } from '../lib/tenant';
-import type { Product } from '../types/api';
+import type { CategoryItem, Product } from '../types/api';
 import { ProductCard } from '../components/ProductCard';
 import { useTenantStore } from '../store/useTenantStore';
 
@@ -48,9 +48,11 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const whatsappNumber = useTenantStore((s) => s.whatsappNumber);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedBrand, setSelectedBrand] = useState<string>('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [onlyOffersLocal, setOnlyOffersLocal] = useState<boolean>(mode === 'offers');
 
   const search = searchParams.get('q') ?? '';
@@ -91,6 +93,13 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
     void loadProducts(search);
   }, [search, loadProducts]);
 
+  useEffect(() => {
+    api
+      .get<CategoryItem[]>('/categories')
+      .then((res) => setCategories(res.data))
+      .catch(() => setCategories([]));
+  }, []);
+
   const brands = useMemo(
     () => Array.from(new Set(products.map((p) => p.brand))).sort(),
     [products]
@@ -98,6 +107,9 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
 
   const displayedProducts = useMemo(() => {
     let list = products;
+    if (selectedCategoryId) {
+      list = list.filter((p) => p.categoryId === selectedCategoryId);
+    }
     if (selectedBrand) {
       list = list.filter((p) => p.brand === selectedBrand);
     }
@@ -107,7 +119,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
         .sort((a, b) => getOfferScore(b) - getOfferScore(a));
     }
     return list;
-  }, [products, selectedBrand, showOffersOnly]);
+  }, [products, selectedCategoryId, selectedBrand, showOffersOnly]);
 
   const updateSearchQuery = (value: string) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -124,6 +136,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
     nextParams.delete('q');
     setSearchParams(nextParams, { replace: true });
     setSelectedBrand('');
+    setSelectedCategoryId('');
     if (mode !== 'offers') {
       setOnlyOffersLocal(false);
     }
@@ -196,6 +209,30 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
                   >
                     Consultar por WhatsApp
                   </a>
+                </div>
+                <div
+                  className={`mt-6 flex flex-wrap gap-6 text-xs text-white/85 ${
+                    heroImageUrl ? '' : 'justify-center'
+                  }`}
+                >
+                  <div>
+                    <strong className="block text-lg font-extrabold text-white">
+                      {products.length}
+                    </strong>
+                    <span>Productos activos</span>
+                  </div>
+                  {categories.length > 0 && (
+                    <div>
+                      <strong className="block text-lg font-extrabold text-white">
+                        {categories.length}
+                      </strong>
+                      <span>Categorías</span>
+                    </div>
+                  )}
+                  <div>
+                    <strong className="block text-lg font-extrabold text-white">Lun / Mié / Vie</strong>
+                    <span>Despacho programado</span>
+                  </div>
                 </div>
               </div>
 
@@ -345,7 +382,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
             )}
           </div>
 
-          {(search || selectedBrand || (mode !== 'offers' && onlyOffersLocal)) && (
+          {(search || selectedBrand || selectedCategoryId || (mode !== 'offers' && onlyOffersLocal)) && (
             <button
               type="button"
               onClick={clearFilters}
@@ -355,6 +392,41 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
             </button>
           )}
         </div>
+
+        {categories.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId('')}
+              style={!selectedCategoryId ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+                !selectedCategoryId
+                  ? 'text-white shadow-xs'
+                  : 'border-sage-200 bg-white text-ink/75 hover:border-sage-400'
+              }`}
+            >
+              Todas las categorías
+            </button>
+            {categories.map((cat) => {
+              const active = selectedCategoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                  style={active ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+                    active
+                      ? 'text-white shadow-xs'
+                      : 'border-sage-200 bg-white text-ink/75 hover:border-sage-400'
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {loading ? (
           <div className="mt-8 space-y-4">

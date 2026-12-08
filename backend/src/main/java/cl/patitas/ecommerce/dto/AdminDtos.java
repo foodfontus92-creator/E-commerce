@@ -16,6 +16,7 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class AdminDtos {
@@ -245,5 +246,19 @@ public final class AdminDtos {
         String details,
         String ipAddress,
         OffsetDateTime timestamp
+    ) {}
+
+    public record OrderSummaryResponse(
+        long totalOrders,
+        Map<String, Long> countByStatus,
+        long paidRevenueClp,
+        long pendingPaymentCount,
+        long inDeliveryCount,
+        long deliveredCount
+    ) {}
+
+    public record ToggleActiveRequest(
+        @NotNull(message = "El estado active es obligatorio.")
+        Boolean active
     ) {}
 }
