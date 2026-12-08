@@ -5,7 +5,7 @@ import { resolveTenantSlug } from '../lib/tenant';
 import type { StorefrontConfig } from '../types/api';
 
 const DEFAULT_PRIMARY_COLOR = '#4A6B5D';
-const DEFAULT_EL_LEON_LOGO = '/logo-el-leon.png';
+const DEFAULT_EL_LEON_LOGO = '/logo-el-leon.png?v=6';
 
 function resolveDefaultLogoUrl(slug: string, logoUrl?: string | null): string | null {
   const clean = logoUrl?.trim();

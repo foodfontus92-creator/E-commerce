@@ -29,11 +29,13 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={storeName}
-                className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain p-0.5"
-              />
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <img
+                  src={logoUrl}
+                  alt={storeName}
+                  className="h-full w-full object-contain"
+                />
+              </div>
             ) : (
               <div
                 className="flex h-10 w-10 items-center justify-center rounded-xl text-xs font-extrabold text-white shadow-xs"
