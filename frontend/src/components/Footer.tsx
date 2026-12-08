@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { ShieldCheck, CreditCard, MessageCircle } from 'lucide-react';
 import { STORE_WHATSAPP } from '../lib/api';
 import { useTenantStore } from '../store/useTenantStore';
@@ -54,6 +55,20 @@ export function Footer() {
               <strong>Medios de pago:</strong> Webpay Plus (Transbank Débito/Crédito), Transferencia Bancaria y pago en entrega.
             </span>
           </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 text-xs font-bold">
+            <Link
+              to="/politicas#despachos"
+              className="text-sage-700 underline decoration-sage-300 underline-offset-2 hover:text-sage-600"
+            >
+              Políticas de Despacho y Cadena de Frío
+            </Link>
+            <Link
+              to="/politicas#devoluciones"
+              className="text-sage-700 underline decoration-sage-300 underline-offset-2 hover:text-sage-600"
+            >
+              Cambios y Devoluciones
+            </Link>
+          </div>
         </div>
 
         <div className="space-y-3 text-sm text-ink/80">
@@ -76,8 +91,13 @@ export function Footer() {
         </div>
       </div>
 
-      <div className="border-t border-sage-200/80 py-4 text-center text-xs text-ink/60">
-        © {new Date().getFullYear()} {storeName} · Todos los derechos reservados.
+      <div className="border-t border-sage-200/80 px-4 py-4 text-center text-xs text-ink/65">
+        <p className="font-bold text-ink/80">
+          Precios finales con IVA incluido · Compras protegidas
+        </p>
+        <p className="mt-1">
+          © {new Date().getFullYear()} {storeName} · Todos los derechos reservados.
+        </p>
       </div>
     </footer>
   );

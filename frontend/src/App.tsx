@@ -14,6 +14,7 @@ import { OrderReceiptPage } from './pages/OrderReceiptPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { DriverDeliveryPage } from './pages/DriverDeliveryPage';
 import { ContactPage } from './pages/ContactPage';
+import { StorePoliciesPage } from './pages/StorePoliciesPage';
 import { AuthPage } from './pages/AuthPage';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
@@ -219,6 +220,7 @@ function AppShell() {
             <Route path="/catalogo" element={<HomePage mode="catalog" />} />
             <Route path="/ofertas" element={<HomePage mode="offers" />} />
             <Route path="/contacto" element={<ContactPage />} />
+            <Route path="/politicas" element={<StorePoliciesPage />} />
             <Route path="/producto/:slug" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/checkout/webpay-return" element={<WebpayReturnPage />} />

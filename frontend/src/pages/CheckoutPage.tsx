@@ -782,6 +782,13 @@ export function CheckoutPage() {
             <p className="mt-3 text-center text-[11px] text-ink/55">
               Transacción validada en tiempo real con reglas de corte 14:00 hrs Santiago.
             </p>
+            <p className="mt-1.5 text-center text-[11px] text-ink/65">
+              Al confirmar aceptas nuestras{' '}
+              <Link to="/politicas" className="font-bold text-sage-700 underline hover:text-sage-600">
+                Políticas de Despacho y Devoluciones
+              </Link>
+              .
+            </p>
           </div>
         </aside>
       </form>
