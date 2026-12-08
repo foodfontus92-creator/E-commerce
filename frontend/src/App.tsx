@@ -19,7 +19,6 @@ import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { AdminOrdersPage } from './pages/AdminOrdersPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
-import { PlatformLandingPage } from './pages/PlatformLandingPage';
 import { useAuthStore } from './store/useAuthStore';
 import { useTenantStore } from './store/useTenantStore';
 import { isPlatformPortalMode } from './lib/tenant';
@@ -85,7 +84,7 @@ function AppShell() {
   }
 
   if (portalMode) {
-    if (location.pathname === '/' && !authInitialized) {
+    if (!authInitialized && location.pathname === '/') {
       return (
         <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm font-semibold text-slate-300">
           Verificando sesión...
@@ -93,26 +92,12 @@ function AppShell() {
       );
     }
 
-    if (
-      authInitialized &&
-      user?.role === 'ROLE_SUPER_ADMIN' &&
-      location.pathname === '/'
-    ) {
-      return <Navigate to="/superadmin" replace />;
-    }
+    const portalTarget =
+      user?.role === 'ROLE_SUPER_ADMIN' ? '/superadmin' : '/login?redirect=/superadmin';
 
     return (
       <Routes>
-        <Route
-          path="/"
-          element={
-            user?.role === 'ROLE_SUPER_ADMIN' ? (
-              <Navigate to="/superadmin" replace />
-            ) : (
-              <PlatformLandingPage />
-            )
-          }
-        />
+        <Route path="/" element={<Navigate to={portalTarget} replace />} />
         <Route
           path="/auth"
           element={
@@ -130,7 +115,7 @@ function AppShell() {
           }
         />
         <Route path="/superadmin" element={<SuperAdminPage />} />
-        <Route path="*" element={<PlatformLandingPage />} />
+        <Route path="*" element={<Navigate to={portalTarget} replace />} />
       </Routes>
     );
   }
