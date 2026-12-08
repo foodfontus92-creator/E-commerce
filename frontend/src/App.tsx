@@ -1,22 +1,31 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertTriangle, Lock, RefreshCw, Store } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { CartDrawer } from './components/CartDrawer';
 import { HomePage } from './pages/HomePage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { WebpayReturnPage } from './pages/WebpayReturnPage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
+import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { AuthPage } from './pages/AuthPage';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
+import { AdminOrdersPage } from './pages/AdminOrdersPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
+import { PlatformLandingPage } from './pages/PlatformLandingPage';
 import { useAuthStore } from './store/useAuthStore';
 import { useTenantStore } from './store/useTenantStore';
+import { isPlatformPortalMode } from './lib/tenant';
 
 function AppShell() {
   const location = useLocation();
+  const user = useAuthStore((s) => s.user);
+  const authInitialized = useAuthStore((s) => s.initialized);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
+
   const slug = useTenantStore((s) => s.slug);
   const storeName = useTenantStore((s) => s.name);
   const tenantLoading = useTenantStore((s) => s.loading);
@@ -24,14 +33,62 @@ function AppShell() {
   const errorStatus = useTenantStore((s) => s.errorStatus);
   const fetchStorefrontConfig = useTenantStore((s) => s.fetchStorefrontConfig);
 
+  const portalMode = isPlatformPortalMode();
   const isSuperAdminRoute = location.pathname.startsWith('/superadmin');
   const isPlatformRoute =
-    isSuperAdminRoute || location.pathname.startsWith('/login');
+    portalMode ||
+    isSuperAdminRoute ||
+    location.pathname.startsWith('/login') ||
+    location.pathname.startsWith('/auth');
+
+  useEffect(() => {
+    void bootstrapSession();
+  }, [bootstrapSession]);
+
+  useEffect(() => {
+    if (!portalMode) {
+      void fetchStorefrontConfig();
+    }
+  }, [portalMode, location.search, fetchStorefrontConfig]);
 
   if (isSuperAdminRoute) {
     return (
       <Routes>
         <Route path="/superadmin" element={<SuperAdminPage />} />
+      </Routes>
+    );
+  }
+
+  if (portalMode) {
+    if (
+      authInitialized &&
+      user?.role === 'ROLE_SUPER_ADMIN' &&
+      location.pathname === '/'
+    ) {
+      return <Navigate to="/superadmin" replace />;
+    }
+
+    return (
+      <Routes>
+        <Route path="/" element={<PlatformLandingPage />} />
+        <Route
+          path="/auth"
+          element={
+            <div className="min-h-screen bg-oat text-ink">
+              <AuthPage />
+            </div>
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <div className="min-h-screen bg-oat text-ink">
+              <AuthPage />
+            </div>
+          }
+        />
+        <Route path="/superadmin" element={<SuperAdminPage />} />
+        <Route path="*" element={<PlatformLandingPage />} />
       </Routes>
     );
   }
@@ -128,34 +185,30 @@ function AppShell() {
       <Navbar />
       <CartDrawer />
       <main className="flex-1">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/checkout" element={<CheckoutPage />} />
-          <Route path="/checkout/webpay-return" element={<WebpayReturnPage />} />
-          <Route
-            path="/checkout/confirmation/:orderNumber"
-            element={<OrderConfirmationPage />}
-          />
-          <Route path="/login" element={<AuthPage />} />
-          <Route path="/account" element={<AccountPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/superadmin" element={<SuperAdminPage />} />
-        </Routes>
-      </main>
-      <Footer />
-    </div>
-  );
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/producto/:slug" element={<ProductDetailPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/checkout/webpay-return" element={<WebpayReturnPage />} />
+            <Route
+              path="/checkout/confirmation/:orderNumber"
+              element={<OrderConfirmationPage />}
+            />
+            <Route path="/seguimiento/:orderNumber" element={<OrderTrackingPage />} />
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/orders" element={<AdminOrdersPage />} />
+            <Route path="/superadmin" element={<SuperAdminPage />} />
+          </Routes>
+        </main>
+        <Footer />
+      </div>
+    );
 }
 
 export default function App() {
-  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
-  const fetchStorefrontConfig = useTenantStore((s) => s.fetchStorefrontConfig);
-
-  useEffect(() => {
-    void fetchStorefrontConfig();
-    void bootstrapSession();
-  }, [fetchStorefrontConfig, bootstrapSession]);
-
   return (
     <BrowserRouter>
       <AppShell />

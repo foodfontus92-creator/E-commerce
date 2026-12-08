@@ -8,6 +8,7 @@ import cl.patitas.ecommerce.domain.enums.*;
 import cl.patitas.ecommerce.dto.OrderDtos.CreateOrderRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderItemRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
+import cl.patitas.ecommerce.dto.OrderDtos.PublicOrderTrackingResponse;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
 import cl.patitas.ecommerce.exception.InsufficientStockException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
@@ -237,6 +238,14 @@ public class OrderService {
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + orderNumber));
         orderOwnershipGuard.assertCanAccessOrder(order, currentUser, guestOrderCookie);
         return dtoMapper.toOrderResponse(order);
+    }
+
+    @Transactional(readOnly = true)
+    public PublicOrderTrackingResponse getPublicTracking(String orderNumber) {
+        Long tenantId = TenantContext.requireTenantId();
+        Order order = orderRepository.findByTenantIdAndOrderNumber(tenantId, orderNumber)
+            .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + orderNumber));
+        return dtoMapper.toPublicTracking(order);
     }
 
     @Transactional(readOnly = true)

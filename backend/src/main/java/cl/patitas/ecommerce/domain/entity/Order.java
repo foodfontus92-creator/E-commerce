@@ -1,5 +1,6 @@
 package cl.patitas.ecommerce.domain.entity;
 
+import cl.patitas.ecommerce.domain.enums.DeliveryStatus;
 import cl.patitas.ecommerce.domain.enums.DeliveryType;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import jakarta.persistence.*;
@@ -81,6 +82,19 @@ public class Order {
     @Column(name = "order_status", nullable = false, length = 30)
     private OrderStatus orderStatus = OrderStatus.CREATED;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_status", nullable = false, length = 30)
+    private DeliveryStatus deliveryStatus = DeliveryStatus.PENDING;
+
+    @Column(name = "driver_name", length = 100)
+    private String driverName;
+
+    @Column(name = "driver_phone", length = 30)
+    private String driverPhone;
+
+    @Column(name = "delivery_notes", columnDefinition = "TEXT")
+    private String deliveryNotes;
+
     @Column(name = "guest_access_token_hash", length = 64)
     private String guestAccessTokenHash;
 
@@ -99,6 +113,13 @@ public class Order {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    @PrePersist
+    void ensureDeliveryDefaults() {
+        if (deliveryStatus == null) {
+            deliveryStatus = DeliveryStatus.PENDING;
+        }
+    }
 
     public void addItem(OrderItem item) {
         items.add(item);
@@ -162,6 +183,18 @@ public class Order {
 
     public OrderStatus getOrderStatus() { return orderStatus; }
     public void setOrderStatus(OrderStatus orderStatus) { this.orderStatus = orderStatus; }
+
+    public DeliveryStatus getDeliveryStatus() { return deliveryStatus; }
+    public void setDeliveryStatus(DeliveryStatus deliveryStatus) { this.deliveryStatus = deliveryStatus; }
+
+    public String getDriverName() { return driverName; }
+    public void setDriverName(String driverName) { this.driverName = driverName; }
+
+    public String getDriverPhone() { return driverPhone; }
+    public void setDriverPhone(String driverPhone) { this.driverPhone = driverPhone; }
+
+    public String getDeliveryNotes() { return deliveryNotes; }
+    public void setDeliveryNotes(String deliveryNotes) { this.deliveryNotes = deliveryNotes; }
 
     public String getGuestAccessTokenHash() { return guestAccessTokenHash; }
     public void setGuestAccessTokenHash(String guestAccessTokenHash) { this.guestAccessTokenHash = guestAccessTokenHash; }

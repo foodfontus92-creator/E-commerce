@@ -487,4 +487,107 @@ class MultiTenantSaaSIntegrationTest {
                 .content(orderAttempt))
             .andExpect(status().isForbidden());
     }
+
+    @Test
+    void platformDemosAllowClientAdminGuardAndDeliveryWorkflow() throws Exception {
+        // 1. Endpoint público de demos lista comercios activos sin requerir auth
+        mockMvc.perform(get("/api/v1/platform/demos"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].slug").value("patitas"));
+
+        // 2. Crear pedido como cliente invitado y verificar estado PENDING inicial
+        Product prod = productRepository.findAllByTenantIdOrderByNameAsc(patitasId).getFirst();
+        String variantId = prod.getVariants().getFirst().getId().toString();
+        String customerOrderBody = """
+            {
+              "customerName": "Camila Soto",
+              "customerEmail": "camila.soto@test.cl",
+              "customerWhatsapp": "+56955551234",
+              "deliveryType": "DELIVERY",
+              "shippingAddress": "Av. Providencia 1234",
+              "commune": "Providencia",
+              "scheduledDeliveryDate": "2026-05-04",
+              "paymentMethod": "CASH_ON_DELIVERY",
+              "items": [
+                { "variantId": "%s", "quantity": 1, "isSubscription": false }
+              ]
+            }
+            """.formatted(variantId);
+
+        MvcResult createdRes = mockMvc.perform(post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(customerOrderBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.deliveryStatus").value("PENDING"))
+            .andReturn();
+
+        String createdJson = createdRes.getResponse().getContentAsString();
+        String orderId = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+            .readTree(createdJson).get("id").asText();
+        String orderNumber = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+            .readTree(createdJson).get("orderNumber").asText();
+
+        // Login SuperAdmin y Admin del tenant
+        MvcResult superLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"superadmin@fodtech.cl\",\"password\":\"SuperAdminFodtech2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie superCookie = superLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"admin@patitascl.cl\",\"password\":\"AdminPatitas2026!\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie adminCookie = adminLogin.getResponse().getCookie(AuthCookieService.ACCESS_COOKIE_NAME);
+
+        // 3. SuperAdmin desactiva autogestión -> ROLE_ADMIN recibe 403 en /api/v1/admin/**
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + patitasId)
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"allowClientAdmin\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowClientAdmin").value(false));
+
+        mockMvc.perform(get("/api/v1/admin/orders").cookie(adminCookie))
+            .andExpect(status().isForbidden());
+
+        // Reactivar autogestión -> ROLE_ADMIN vuelve a operar con 200
+        mockMvc.perform(patch("/api/v1/superadmin/tenants/" + patitasId)
+                .cookie(superCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"allowClientAdmin\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowClientAdmin").value(true));
+
+        // 4. Flujo completo de delivery y repartidor -> OUT_FOR_DELIVERY y seguimiento público
+        String driverUpdate = """
+            {
+              "deliveryStatus": "OUT_FOR_DELIVERY",
+              "driverName": "Juan Pérez",
+              "driverPhone": "+56977771111",
+              "deliveryNotes": "Portón azul, llamar al llegar"
+            }
+            """;
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(driverUpdate))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryStatus").value("OUT_FOR_DELIVERY"))
+            .andExpect(jsonPath("$.orderStatus").value("OUT_FOR_DELIVERY"))
+            .andExpect(jsonPath("$.driverName").value("Juan Pérez"))
+            .andExpect(jsonPath("$.driverPhone").value("+56977771111"));
+
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.orderNumber").value(orderNumber))
+            .andExpect(jsonPath("$.deliveryStatus").value("OUT_FOR_DELIVERY"))
+            .andExpect(jsonPath("$.driverName").value("Juan Pérez"))
+            .andExpect(jsonPath("$.driverPhone").value("+56977771111"))
+            .andExpect(jsonPath("$.deliveryNotes").value("Portón azul, llamar al llegar"));
+    }
 }

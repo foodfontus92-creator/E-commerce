@@ -1,4 +1,5 @@
 import type {
+  DeliveryStatus,
   FoodType,
   LifeStage,
   OrderResponse,
@@ -87,6 +88,73 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   DELIVERED: 'Entregado',
   CANCELLED: 'Anulado',
 };
+
+export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
+  PENDING: 'Pendiente',
+  PREPARING: 'En preparación',
+  OUT_FOR_DELIVERY: 'En reparto',
+  DELIVERED: 'Entregado',
+};
+
+export const DELIVERY_STATUS_STEPS: Array<{ key: DeliveryStatus; label: string }> = [
+  { key: 'PENDING', label: 'Pendiente' },
+  { key: 'PREPARING', label: 'En preparación' },
+  { key: 'OUT_FOR_DELIVERY', label: 'En reparto' },
+  { key: 'DELIVERED', label: 'Entregado' },
+];
+
+export function formatVariantTierLabel(weightKg: number): string {
+  return weightKg >= 10 ? 'Saco / Mayorista' : 'Por Kilo / Formato';
+}
+
+export function formatPricePerKg(priceClp: number, weightKg: number): string | null {
+  if (!weightKg || weightKg <= 0) return null;
+  const perKg = Math.round(priceClp / weightKg);
+  return `${formatClp(perKg)}/kg`;
+}
+
+export function buildDriverRouteWhatsappUrl(order: OrderResponse): string {
+  const { name } = useTenantStore.getState();
+  const storeName = name || 'Tienda Online';
+
+  const deliveryTarget =
+    order.deliveryType === 'STORE_PICKUP'
+      ? `Retiro en tienda (${order.shippingAddress ?? 'Local'})`
+      : `${order.shippingAddress ?? ''}, ${order.commune ?? ''}`;
+
+  const itemsText = order.items
+    .map((i) => `- ${i.quantity}x ${i.productName} (${formatWeight(i.weightKg)})`)
+    .join('\n');
+
+  const paymentNote =
+    order.payment &&
+    (order.payment.paymentMethod === 'CASH_ON_DELIVERY' ||
+      order.payment.paymentMethod === 'POS_ON_DELIVERY') &&
+    order.payment.status !== 'APPROVED'
+      ? `POR COBRAR EN ENTREGA: ${formatClp(order.totalClp)}`
+      : `Pagado (${formatClp(order.totalClp)})`;
+
+  const lines = [
+    `*HOJA DE RUTA - ${storeName}*`,
+    `*Pedido:* ${order.orderNumber}`,
+    `*Cliente:* ${order.customerName} (${order.customerWhatsapp})`,
+    `*Dirección:* ${deliveryTarget}`,
+    `*Fecha:* ${order.scheduledDeliveryDate} (${order.deliveryTimeWindow})`,
+    '',
+    '*Detalle:*',
+    itemsText,
+    '',
+    `*Total:* ${formatClp(order.totalClp)} · ${paymentNote}`,
+  ];
+
+  if (order.deliveryNotes?.trim()) {
+    lines.push(`*Notas:* ${order.deliveryNotes.trim()}`);
+  }
+
+  const cleanDriverPhone = (order.driverPhone ?? '').replace(/\D/g, '');
+  const prefix = cleanDriverPhone.length >= 8 ? `https://wa.me/${cleanDriverPhone}` : 'https://wa.me/';
+  return `${prefix}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
 
 export function formatPaymentTypeCode(code: string | null): string {
   switch (code) {

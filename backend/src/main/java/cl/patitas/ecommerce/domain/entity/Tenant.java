@@ -82,6 +82,9 @@ public class Tenant {
     @Column(name = "grace_days", nullable = false)
     private Integer graceDays = 3;
 
+    @Column(name = "allow_client_admin", nullable = false)
+    private boolean allowClientAdmin = true;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -164,6 +167,9 @@ public class Tenant {
 
     public Integer getGraceDays() { return graceDays; }
     public void setGraceDays(Integer graceDays) { this.graceDays = graceDays; }
+
+    public boolean isAllowClientAdmin() { return allowClientAdmin; }
+    public void setAllowClientAdmin(boolean allowClientAdmin) { this.allowClientAdmin = allowClientAdmin; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
 

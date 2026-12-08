@@ -77,8 +77,24 @@ public class TenantService {
             tenant.getAnnouncementBar(),
             tenant.getHeroTitle(),
             tenant.getHeroSubtitle(),
-            tenant.getHeroImageUrl()
+            tenant.getHeroImageUrl(),
+            tenant.isAllowClientAdmin()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlatformDemoTenantResponse> listPublicDemoTenants() {
+        return tenantRepository.findAllByOrderByIdAsc().stream()
+            .filter(Tenant::isActive)
+            .map(t -> new PlatformDemoTenantResponse(
+                t.getSlug(),
+                t.getName(),
+                t.getTagline(),
+                t.getPrimaryColor(),
+                t.getLogoUrl(),
+                t.getPlan()
+            ))
+            .toList();
     }
 
     @Transactional(readOnly = true)
@@ -181,6 +197,7 @@ public class TenantService {
         tenant.setHeroSubtitle(hasText(request.heroSubtitle()) ? inputSanitizer.sanitizePlainText(request.heroSubtitle()) : "Explora nuestro catálogo disponible con pago seguro en línea.");
         tenant.setHeroImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.heroImageUrl()));
         tenant.setActive(true);
+        tenant.setAllowClientAdmin(request.allowClientAdmin() == null || request.allowClientAdmin());
         tenant.setPlan(hasText(request.plan()) ? inputSanitizer.sanitizePlainText(request.plan()).toUpperCase(Locale.ROOT) : "PRO");
         tenant.setMonthlyFeeClp(request.monthlyFeeClp() != null ? request.monthlyFeeClp() : DEFAULT_MONTHLY_FEE_CLP);
         tenant.setBillingStatus("PAID");
@@ -259,6 +276,9 @@ public class TenantService {
         }
         if (request.graceDays() != null) {
             tenant.setGraceDays(request.graceDays());
+        }
+        if (request.allowClientAdmin() != null) {
+            tenant.setAllowClientAdmin(request.allowClientAdmin());
         }
         if (request.active() != null) {
             tenant.setActive(request.active());
@@ -381,6 +401,7 @@ public class TenantService {
             t.getHeroSubtitle(),
             t.getHeroImageUrl(),
             t.isActive(),
+            t.isAllowClientAdmin(),
             t.getPlan(),
             t.getWebpayEnv(),
             hasText(t.getWebpayCommerceCode()) && hasText(t.getWebpayApiKey()),

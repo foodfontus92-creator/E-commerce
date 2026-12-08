@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Check, RefreshCw, ShoppingCart } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Minus, Package, Plus, RefreshCw, ShoppingCart } from 'lucide-react';
 import type { Product } from '../types/api';
 import {
-  FOOD_TYPE_LABEL,
-  LIFE_STAGE_LABEL,
-  PET_TYPE_LABEL,
   formatClp,
+  formatPricePerKg,
+  formatVariantTierLabel,
   formatWeight,
 } from '../lib/format';
 import { useCartStore } from '../store/useCartStore';
@@ -19,9 +19,11 @@ export function ProductCard({ product }: ProductCardProps) {
   const addItem = useCartStore((s) => s.addItem);
   const user = useAuthStore((s) => s.user);
   const isAdminRole = user?.role === 'ROLE_ADMIN' || user?.role === 'ROLE_SUPER_ADMIN';
+
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     product.variants[0]?.id ?? ''
   );
+  const [quantity, setQuantity] = useState<number>(1);
   const [isSubscription, setIsSubscription] = useState<boolean>(false);
   const [justAdded, setJustAdded] = useState<boolean>(false);
 
@@ -37,17 +39,30 @@ export function ProductCard({ product }: ProductCardProps) {
     : selectedVariant.priceClp;
 
   const outOfStock = selectedVariant.stock <= 0;
+  const perKgLabel = formatPricePerKg(
+    isAdminRole ? selectedVariant.priceClp : activePrice,
+    selectedVariant.weightKg
+  );
+  const isBulkVariant = selectedVariant.weightKg >= 10;
+
+  const handleSelectVariant = (variantId: string, maxStock: number) => {
+    setSelectedVariantId(variantId);
+    setQuantity((prev) => Math.max(1, Math.min(Math.max(1, maxStock), prev)));
+  };
 
   const handleAdd = () => {
     if (outOfStock) return;
-    addItem(product, selectedVariant, isSubscription, 1);
+    addItem(product, selectedVariant, isSubscription, quantity);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1200);
   };
 
   return (
     <article className="group flex flex-col overflow-hidden rounded-3xl border border-sage-200/80 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-      <div className="relative aspect-[4/3] overflow-hidden bg-sand">
+      <Link
+        to={`/producto/${product.slug}`}
+        className="relative block aspect-[4/3] overflow-hidden bg-sand"
+      >
         <img
           src={product.imageUrl}
           alt={product.name}
@@ -55,17 +70,23 @@ export function ProductCard({ product }: ProductCardProps) {
           className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
         />
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-          <span className="rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-sage-700 shadow-sm">
-            {PET_TYPE_LABEL[product.petType]}
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm ${
+              isBulkVariant
+                ? 'bg-terracotta-500 text-white'
+                : 'bg-white/95 text-sage-700'
+            }`}
+          >
+            <Package className="h-3 w-3" />
+            {formatVariantTierLabel(selectedVariant.weightKg)}
           </span>
-          <span className="rounded-full bg-sage-500/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
-            {LIFE_STAGE_LABEL[product.lifeStage]}
-          </span>
-          <span className="rounded-full bg-terracotta-500/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
-            {FOOD_TYPE_LABEL[product.foodType]}
-          </span>
+          {perKgLabel && (
+            <span className="rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
+              {perKgLabel}
+            </span>
+          )}
         </div>
-      </div>
+      </Link>
 
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-center justify-between gap-2">
@@ -85,33 +106,69 @@ export function ProductCard({ product }: ProductCardProps) {
           </span>
         </div>
 
-        <h3 className="mt-1.5 text-lg font-extrabold leading-snug text-ink">
-          {product.name}
-        </h3>
+        <Link to={`/producto/${product.slug}`} className="mt-1.5 block">
+          <h3 className="text-lg font-extrabold leading-snug text-ink transition hover:text-sage-600">
+            {product.name}
+          </h3>
+        </Link>
         <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink/70">
           {product.description}
         </p>
 
-        {/* Selector de formato / peso */}
+        {/* Selector de formato / volumen (Kilo vs. Saco/Mayorista) */}
         <div className="mt-4">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink/60">
-            Formato / Peso
-          </span>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-ink/60">
+              Formato / Volumen
+            </span>
+            <Link
+              to={`/producto/${product.slug}`}
+              className="text-[11px] font-bold text-sage-600 hover:underline"
+            >
+              Ver detalle →
+            </Link>
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             {product.variants.map((variant) => {
               const active = variant.id === selectedVariant.id;
+              const bulk = variant.weightKg >= 10;
+              const unitKg = formatPricePerKg(variant.priceClp, variant.weightKg);
               return (
                 <button
                   key={variant.id}
                   type="button"
-                  onClick={() => setSelectedVariantId(variant.id)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  onClick={() => handleSelectVariant(variant.id, variant.stock)}
+                  className={`rounded-xl border px-2.5 py-2 text-left transition ${
                     active
                       ? 'border-sage-600 bg-sage-500 text-white shadow-sm'
                       : 'border-sage-200 bg-oat text-ink hover:border-sage-500'
                   } ${variant.stock <= 0 ? 'opacity-50' : ''}`}
                 >
-                  {formatWeight(variant.weightKg)}
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-extrabold">
+                      {formatWeight(variant.weightKg)}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : bulk
+                          ? 'bg-terracotta-100 text-terracotta-600'
+                          : 'bg-sand text-ink/70'
+                      }`}
+                    >
+                      {bulk ? 'Saco' : 'Kilo'}
+                    </span>
+                  </div>
+                  {unitKg && (
+                    <span
+                      className={`mt-0.5 block text-[10px] font-medium ${
+                        active ? 'text-white/85' : 'text-ink/55'
+                      }`}
+                    >
+                      {unitKg}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -123,7 +180,7 @@ export function ProductCard({ product }: ProductCardProps) {
           <button
             type="button"
             onClick={() => setIsSubscription((prev) => !prev)}
-            className={`mt-4 flex items-center justify-between rounded-2xl border p-3 text-left transition ${
+            className={`mt-3.5 flex items-center justify-between rounded-2xl border p-3 text-left transition ${
               isSubscription
                 ? 'border-terracotta-500 bg-terracotta-50'
                 : 'border-sage-200 bg-oat/80 hover:border-sage-400'
@@ -155,17 +212,48 @@ export function ProductCard({ product }: ProductCardProps) {
           </button>
         )}
 
-        {/* Precio y CTA */}
-        <div className="mt-auto flex items-end justify-between gap-3 pt-5">
-          <div>
-            {isSubscription && !isAdminRole && (
-              <span className="block text-xs font-semibold text-ink/45 line-through">
-                {formatClp(selectedVariant.priceClp)}
+        {/* Precio, Cantidad Rápida y CTA */}
+        <div className="mt-auto space-y-3 pt-4">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              {isSubscription && !isAdminRole && (
+                <span className="block text-xs font-semibold text-ink/45 line-through">
+                  {formatClp(selectedVariant.priceClp)}
+                </span>
+              )}
+              <span className="text-2xl font-extrabold tracking-tight text-ink">
+                {formatClp((isAdminRole ? selectedVariant.priceClp : activePrice) * quantity)}
               </span>
+              {quantity > 1 && (
+                <span className="block text-[11px] font-semibold text-ink/60">
+                  {quantity} × {formatClp(isAdminRole ? selectedVariant.priceClp : activePrice)}
+                </span>
+              )}
+            </div>
+
+            {!isAdminRole && !outOfStock && (
+              <div className="inline-flex items-center rounded-xl border border-sage-200 bg-oat">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="p-2 text-ink/70 hover:text-ink"
+                  aria-label="Disminuir cantidad"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[26px] text-center text-xs font-extrabold text-ink">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.min(selectedVariant.stock, q + 1))}
+                  className="p-2 text-ink/70 hover:text-ink"
+                  aria-label="Aumentar cantidad"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
             )}
-            <span className="text-2xl font-extrabold tracking-tight text-ink">
-              {formatClp(isAdminRole ? selectedVariant.priceClp : activePrice)}
-            </span>
           </div>
 
           {!isAdminRole ? (
@@ -173,7 +261,7 @@ export function ProductCard({ product }: ProductCardProps) {
               type="button"
               disabled={outOfStock}
               onClick={handleAdd}
-              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-sm transition ${
+              className={`flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-sm transition ${
                 outOfStock
                   ? 'cursor-not-allowed bg-gray-200 text-gray-500'
                   : justAdded
@@ -182,12 +270,18 @@ export function ProductCard({ product }: ProductCardProps) {
               }`}
             >
               {justAdded ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}
-              <span>{outOfStock ? 'Sin stock' : justAdded ? 'Agregado' : 'Agregar'}</span>
+              <span>
+                {outOfStock
+                  ? 'Sin stock'
+                  : justAdded
+                  ? 'Agregado al carrito'
+                  : `Agregar (${quantity})`}
+              </span>
             </button>
           ) : (
-            <span className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-[11px] font-bold text-ink/60">
+            <div className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-center text-[11px] font-bold text-ink/60">
               Vista administración
-            </span>
+            </div>
           )}
         </div>
       </div>

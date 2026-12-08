@@ -6,6 +6,8 @@ import cl.patitas.ecommerce.domain.entity.Order;
 import cl.patitas.ecommerce.domain.entity.PaymentTransaction;
 import cl.patitas.ecommerce.domain.entity.Product;
 import cl.patitas.ecommerce.domain.entity.ProductVariant;
+import cl.patitas.ecommerce.domain.entity.Tenant;
+import cl.patitas.ecommerce.domain.enums.DeliveryStatus;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PaymentMethod;
 import cl.patitas.ecommerce.domain.enums.PaymentStatus;
@@ -18,8 +20,10 @@ import cl.patitas.ecommerce.repository.OrderRepository;
 import cl.patitas.ecommerce.repository.PaymentTransactionRepository;
 import cl.patitas.ecommerce.repository.ProductRepository;
 import cl.patitas.ecommerce.repository.ProductVariantRepository;
+import cl.patitas.ecommerce.repository.TenantRepository;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.TenantContext;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +41,7 @@ public class AdminDispatchService {
     private final ProductVariantRepository variantRepository;
     private final OrderRepository orderRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
+    private final TenantRepository tenantRepository;
     private final InventoryService inventoryService;
     private final OrderService orderService;
     private final DeliverySlotService deliverySlotService;
@@ -50,6 +55,7 @@ public class AdminDispatchService {
         ProductVariantRepository variantRepository,
         OrderRepository orderRepository,
         PaymentTransactionRepository paymentTransactionRepository,
+        TenantRepository tenantRepository,
         InventoryService inventoryService,
         OrderService orderService,
         DeliverySlotService deliverySlotService,
@@ -62,6 +68,7 @@ public class AdminDispatchService {
         this.variantRepository = variantRepository;
         this.orderRepository = orderRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
+        this.tenantRepository = tenantRepository;
         this.inventoryService = inventoryService;
         this.orderService = orderService;
         this.deliverySlotService = deliverySlotService;
@@ -71,9 +78,20 @@ public class AdminDispatchService {
         this.clock = clock;
     }
 
+    private void requireClientAdminAllowed(Long tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tienda no encontrada."));
+        if (!tenant.isAllowClientAdmin()) {
+            throw new AccessDeniedException(
+                "Tu plan actual es Web Administrada por FodTech. El acceso de autogestión /admin está deshabilitado."
+            );
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<ProductResponse> listAllProducts() {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         return productRepository.findAllByTenantIdOrderByNameAsc(tenantId).stream()
             .map(dtoMapper::toProductResponse)
             .toList();
@@ -82,6 +100,7 @@ public class AdminDispatchService {
     @Transactional
     public ProductResponse createProduct(ProductUpsertRequest request) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         String cleanSlug = inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT);
         if (productRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
             throw new BusinessValidationException("Ya existe un producto con el slug: " + cleanSlug);
@@ -109,6 +128,7 @@ public class AdminDispatchService {
     @Transactional
     public ProductResponse updateProduct(UUID productId, ProductUpsertRequest request) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
 
@@ -125,6 +145,7 @@ public class AdminDispatchService {
     @Transactional
     public void deleteProduct(UUID productId) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
         product.setActive(false);
@@ -134,6 +155,7 @@ public class AdminDispatchService {
     @Transactional
     public ProductVariantResponse addVariant(UUID productId, VariantUpsertRequest request) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Product product = productRepository.findWithVariantsByIdAndTenantId(productId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado."));
         if (variantRepository.existsBySku(request.sku().trim())) {
@@ -150,6 +172,7 @@ public class AdminDispatchService {
     @Transactional
     public ProductVariantResponse updateVariant(UUID variantId, VariantUpsertRequest request) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         ProductVariant variant = variantRepository.findById(variantId)
             .filter(v -> tenantId.equals(v.getProduct().getTenantId()))
             .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada."));
@@ -167,6 +190,7 @@ public class AdminDispatchService {
     @Transactional(readOnly = true)
     public List<OrderResponse> listAllOrders() {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         return orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId).stream()
             .map(dtoMapper::toOrderResponse)
             .toList();
@@ -175,9 +199,52 @@ public class AdminDispatchService {
     @Transactional
     public OrderResponse updateOrderStatus(UUID orderId, UpdateOrderStatusRequest request) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         order.setOrderStatus(request.orderStatus());
+        if (request.orderStatus() == OrderStatus.PREPARING) {
+            order.setDeliveryStatus(DeliveryStatus.PREPARING);
+        } else if (request.orderStatus() == OrderStatus.OUT_FOR_DELIVERY) {
+            order.setDeliveryStatus(DeliveryStatus.OUT_FOR_DELIVERY);
+        } else if (request.orderStatus() == OrderStatus.DELIVERED) {
+            order.setDeliveryStatus(DeliveryStatus.DELIVERED);
+        }
+        Order saved = orderRepository.save(order);
+        return dtoMapper.toOrderResponse(saved);
+    }
+
+    @Transactional
+    public OrderResponse updateOrderDelivery(UUID orderId, UpdateOrderDeliveryRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+
+        order.setDeliveryStatus(request.deliveryStatus());
+        if (request.driverName() != null) {
+            String cleanName = inputSanitizer.sanitizePlainText(request.driverName());
+            order.setDriverName(cleanName.isBlank() ? null : cleanName);
+        }
+        if (request.driverPhone() != null) {
+            String cleanPhone = inputSanitizer.sanitizePlainText(request.driverPhone());
+            order.setDriverPhone(cleanPhone.isBlank() ? null : cleanPhone);
+        }
+        if (request.deliveryNotes() != null) {
+            String cleanNotes = inputSanitizer.sanitizePlainText(request.deliveryNotes());
+            order.setDeliveryNotes(cleanNotes.isBlank() ? null : cleanNotes);
+        }
+
+        if (order.getOrderStatus() != OrderStatus.CANCELLED) {
+            if (request.deliveryStatus() == DeliveryStatus.PREPARING) {
+                order.setOrderStatus(OrderStatus.PREPARING);
+            } else if (request.deliveryStatus() == DeliveryStatus.OUT_FOR_DELIVERY) {
+                order.setOrderStatus(OrderStatus.OUT_FOR_DELIVERY);
+            } else if (request.deliveryStatus() == DeliveryStatus.DELIVERED) {
+                order.setOrderStatus(OrderStatus.DELIVERED);
+            }
+        }
+
         Order saved = orderRepository.save(order);
         return dtoMapper.toOrderResponse(saved);
     }
@@ -185,6 +252,7 @@ public class AdminDispatchService {
     @Transactional
     public OrderResponse approveBankTransfer(UUID orderId) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
@@ -215,6 +283,7 @@ public class AdminDispatchService {
     @Transactional
     public OrderResponse rejectBankTransfer(UUID orderId) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
         PaymentTransaction tx = paymentTransactionRepository.findTopByOrderIdOrderByCreatedAtDesc(orderId)
@@ -236,6 +305,7 @@ public class AdminDispatchService {
     @Transactional(readOnly = true)
     public DispatchRouteResponse generateDispatchRoutes(LocalDate fromDate, LocalDate toDate) {
         Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
         LocalDate today = ZonedDateTime.now(clock).withZoneSameInstant(ClockConfig.SANTIAGO_ZONE).toLocalDate();
         LocalDate effectiveFrom = fromDate != null ? fromDate : today;
         LocalDate effectiveTo = toDate != null ? toDate : effectiveFrom.plusDays(14);

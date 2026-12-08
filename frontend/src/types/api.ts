@@ -13,6 +13,12 @@ export type OrderStatus =
   | 'DELIVERED'
   | 'CANCELLED';
 
+export type DeliveryStatus =
+  | 'PENDING'
+  | 'PREPARING'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED';
+
 export type PaymentMethod =
   | 'WEBPAY_PLUS'
   | 'BANK_TRANSFER'
@@ -126,9 +132,36 @@ export interface OrderResponse {
   shippingCostClp: number;
   totalClp: number;
   orderStatus: OrderStatus;
+  deliveryStatus: DeliveryStatus;
+  driverName: string | null;
+  driverPhone: string | null;
+  deliveryNotes: string | null;
   createdAt: string;
   items: OrderItemResponse[];
   payment: PaymentSummaryResponse | null;
+}
+
+export interface PublicOrderTrackingResponse {
+  orderNumber: string;
+  orderStatus: OrderStatus;
+  deliveryStatus: DeliveryStatus;
+  deliveryType: DeliveryType;
+  scheduledDeliveryDate: string;
+  deliveryTimeWindow: string;
+  commune: string | null;
+  driverName: string | null;
+  driverPhone: string | null;
+  deliveryNotes: string | null;
+  totalClp: number;
+  createdAt: string;
+  items: OrderItemResponse[];
+}
+
+export interface UpdateOrderDeliveryPayload {
+  deliveryStatus: DeliveryStatus;
+  driverName?: string;
+  driverPhone?: string;
+  deliveryNotes?: string;
 }
 
 export interface CreateOrderPayload {
@@ -260,6 +293,16 @@ export interface StorefrontConfig {
   heroTitle: string | null;
   heroSubtitle: string | null;
   heroImageUrl: string | null;
+  allowClientAdmin: boolean;
+}
+
+export interface PlatformDemoTenant {
+  slug: string;
+  name: string;
+  tagline: string | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+  plan: string;
 }
 
 export interface TenantSummary {
@@ -276,6 +319,7 @@ export interface TenantSummary {
   heroSubtitle: string | null;
   heroImageUrl: string | null;
   active: boolean;
+  allowClientAdmin: boolean;
   plan: string;
   webpayEnv: string | null;
   hasCustomWebpayCredentials: boolean;
@@ -315,6 +359,7 @@ export interface CreateTenantPayload {
   plan?: TenantPlan;
   monthlyFeeClp?: number;
   graceDays?: number;
+  allowClientAdmin?: boolean;
   webpayCommerceCode?: string;
   webpayApiKey?: string;
   webpayEnv?: WebpayEnv;
@@ -340,6 +385,7 @@ export interface UpdateTenantPayload {
   billingStatus?: 'PAID' | 'PENDING' | 'OVERDUE';
   nextBillingDate?: string;
   graceDays?: number;
+  allowClientAdmin?: boolean;
   active?: boolean;
   webpayCommerceCode?: string;
   webpayApiKey?: string;

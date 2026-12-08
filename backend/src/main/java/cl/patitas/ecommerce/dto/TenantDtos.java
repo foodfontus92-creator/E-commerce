@@ -27,7 +27,17 @@ public final class TenantDtos {
         String announcementBar,
         String heroTitle,
         String heroSubtitle,
-        String heroImageUrl
+        String heroImageUrl,
+        boolean allowClientAdmin
+    ) {}
+
+    public record PlatformDemoTenantResponse(
+        String slug,
+        String name,
+        String tagline,
+        String primaryColor,
+        String logoUrl,
+        String plan
     ) {}
 
     public record TenantSummaryResponse(
@@ -44,6 +54,7 @@ public final class TenantDtos {
         String heroSubtitle,
         String heroImageUrl,
         boolean active,
+        boolean allowClientAdmin,
         String plan,
         String webpayEnv,
         boolean hasCustomWebpayCredentials,
@@ -110,6 +121,8 @@ public final class TenantDtos {
         @Min(value = 0, message = "Los días de gracia no pueden ser negativos.")
         @Max(value = 60, message = "Los días de gracia no pueden superar 60 días.")
         Integer graceDays,
+
+        Boolean allowClientAdmin,
 
         @Size(max = 50)
         String webpayCommerceCode,
@@ -182,6 +195,8 @@ public final class TenantDtos {
         @Min(value = 0, message = "Los días de gracia no pueden ser negativos.")
         @Max(value = 60, message = "Los días de gracia no pueden superar 60 días.")
         Integer graceDays,
+
+        Boolean allowClientAdmin,
 
         Boolean active,
 

@@ -17,6 +17,7 @@ interface TenantState {
   heroTitle: string | null;
   heroSubtitle: string | null;
   heroImageUrl: string | null;
+  allowClientAdmin: boolean;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -41,6 +42,7 @@ export const useTenantStore = create<TenantState>()((set) => ({
   heroTitle: null,
   heroSubtitle: null,
   heroImageUrl: null,
+  allowClientAdmin: true,
   loading: true,
   loaded: false,
   error: null,
@@ -70,6 +72,7 @@ export const useTenantStore = create<TenantState>()((set) => ({
         heroTitle: data.heroTitle,
         heroSubtitle: data.heroSubtitle,
         heroImageUrl: data.heroImageUrl,
+        allowClientAdmin: data.allowClientAdmin ?? true,
         loading: false,
         loaded: true,
         error: null,

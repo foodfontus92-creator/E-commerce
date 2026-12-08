@@ -1,5 +1,6 @@
 package cl.patitas.ecommerce.dto;
 
+import cl.patitas.ecommerce.domain.enums.DeliveryStatus;
 import cl.patitas.ecommerce.domain.enums.DeliveryType;
 import cl.patitas.ecommerce.domain.enums.OrderStatus;
 import cl.patitas.ecommerce.domain.enums.PaymentMethod;
@@ -110,8 +111,28 @@ public final class OrderDtos {
         Integer shippingCostClp,
         Integer totalClp,
         OrderStatus orderStatus,
+        DeliveryStatus deliveryStatus,
+        String driverName,
+        String driverPhone,
+        String deliveryNotes,
         OffsetDateTime createdAt,
         List<OrderItemResponse> items,
         PaymentSummaryResponse payment
+    ) {}
+
+    public record PublicOrderTrackingResponse(
+        String orderNumber,
+        OrderStatus orderStatus,
+        DeliveryStatus deliveryStatus,
+        DeliveryType deliveryType,
+        LocalDate scheduledDeliveryDate,
+        String deliveryTimeWindow,
+        String commune,
+        String driverName,
+        String driverPhone,
+        String deliveryNotes,
+        Integer totalClp,
+        OffsetDateTime createdAt,
+        List<OrderItemResponse> items
     ) {}
 }

@@ -120,7 +120,10 @@ public class GlobalExceptionHandler {
         AccessDeniedException ex,
         HttpServletRequest request
     ) {
-        return buildResponse(HttpStatus.FORBIDDEN, "No tienes permisos para realizar esta acción.", request.getRequestURI(), null);
+        String msg = (ex.getMessage() != null && !ex.getMessage().isBlank())
+            ? ex.getMessage()
+            : "No tienes permisos para realizar esta acción.";
+        return buildResponse(HttpStatus.FORBIDDEN, msg, request.getRequestURI(), null);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

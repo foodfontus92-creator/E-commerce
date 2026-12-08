@@ -22,6 +22,7 @@ public class InputSanitizer {
         sanitized = sanitized
             .replace("&#39;", "'")
             .replace("&#34;", "\"")
+            .replace("&#43;", "+")
             .replace("&amp;", "&")
             .trim();
         return sanitized;

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   CheckCircle,
-  XCircle,
+  Lock,
   Truck,
   Package,
   Printer,
@@ -11,13 +11,14 @@ import {
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
-  ORDER_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
   formatClp,
   formatWeight,
 } from '../lib/format';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import { AdminOrdersPanel } from './AdminOrdersPage';
 import type {
   DispatchRouteResponse,
   FoodType,
@@ -33,6 +34,8 @@ type AdminTab = 'routes' | 'orders' | 'catalog';
 export function AdminPage() {
   const user = useAuthStore((s) => s.user);
   const initialized = useAuthStore((s) => s.initialized);
+  const allowClientAdmin = useTenantStore((s) => s.allowClientAdmin);
+  const storeName = useTenantStore((s) => s.name);
 
   const [tab, setTab] = useState<AdminTab>('routes');
   const [routes, setRoutes] = useState<DispatchRouteResponse | null>(null);
@@ -68,10 +71,10 @@ export function AdminPage() {
   };
 
   useEffect(() => {
-    if (initialized && user?.role === 'ROLE_ADMIN') {
+    if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
       loadAll();
     }
-  }, [initialized, user?.role]);
+  }, [initialized, user?.role, allowClientAdmin]);
 
   if (!initialized) {
     return (
@@ -83,6 +86,30 @@ export function AdminPage() {
 
   if (!user || user.role !== 'ROLE_ADMIN') {
     return <Navigate to="/login" replace />;
+  }
+
+  if (!allowClientAdmin) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-ink">Plan Web Administrada</h1>
+          <p className="mt-2 text-sm text-ink/70">
+            La tienda <strong>{storeName || 'actual'}</strong> opera bajo la modalidad{' '}
+            <strong>Web Administrada por FodTech</strong>. La autogestión del panel{' '}
+            <code>/admin</code> no está habilitada en tu plan actual.
+          </p>
+          <Link
+            to="/"
+            className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
+          >
+            Volver a la vitrina
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   const notify = (msg: string) => {
@@ -322,87 +349,16 @@ export function AdminPage() {
 
       {/* TAB 2: PEDIDOS Y TRANSFERENCIAS */}
       {tab === 'orders' && (
-        <div className="mt-6 space-y-3">
-          {orders.map((order) => {
-            const awaitingTransfer =
-              order.payment?.paymentMethod === 'BANK_TRANSFER' &&
-              order.payment?.status === 'AWAITING_VERIFICATION';
-
-            return (
-              <div
-                key={order.id}
-                className="flex flex-col justify-between gap-4 rounded-3xl border border-sage-200 bg-white p-5 shadow-xs lg:flex-row lg:items-center"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-extrabold text-ink">
-                      {order.orderNumber}
-                    </span>
-                    <span className="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
-                      {ORDER_STATUS_LABEL[order.orderStatus]}
-                    </span>
-                    {order.payment && (
-                      <span className="rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-bold text-ink">
-                        {PAYMENT_METHOD_LABEL[order.payment.paymentMethod]} ·{' '}
-                        {PAYMENT_STATUS_LABEL[order.payment.status]}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-ink/75">
-                    {order.customerName} ({order.customerEmail}) · Entrega:{' '}
-                    <strong>{order.scheduledDeliveryDate}</strong> ·{' '}
-                    {order.commune ?? 'Retiro tienda'}
-                  </p>
-                  {order.payment?.transferReceiptUrl && (
-                    <p className="text-xs font-semibold text-terracotta-600">
-                      Comprobante: {order.payment.transferReceiptUrl}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="mr-2 text-base font-extrabold text-ink">
-                    {formatClp(order.totalClp)}
-                  </span>
-
-                  {awaitingTransfer && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleApproveTransfer(order.id)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-bold text-white hover:bg-sage-600"
-                      >
-                        <CheckCircle className="h-3.5 w-3.5" />
-                        Aprobar transferencia
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRejectTransfer(order.id)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Rechazar
-                      </button>
-                    </>
-                  )}
-
-                  <select
-                    value={order.orderStatus}
-                    onChange={(e) =>
-                      handleStatusChange(order.id, e.target.value as OrderStatus)
-                    }
-                    className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold"
-                  >
-                    {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
-                      <option key={val} value={val}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            );
-          })}
+        <div className="mt-6">
+          <AdminOrdersPanel
+            orders={orders}
+            onApproveTransfer={handleApproveTransfer}
+            onRejectTransfer={handleRejectTransfer}
+            onStatusChange={handleStatusChange}
+            onReload={loadAll}
+            onError={(msg) => setError(msg)}
+            onNotify={notify}
+          />
         </div>
       )}
 

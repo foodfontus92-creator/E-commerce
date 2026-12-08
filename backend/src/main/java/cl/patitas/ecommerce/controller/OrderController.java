@@ -2,6 +2,7 @@ package cl.patitas.ecommerce.controller;
 
 import cl.patitas.ecommerce.dto.OrderDtos.CreateOrderRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
+import cl.patitas.ecommerce.dto.OrderDtos.PublicOrderTrackingResponse;
 import cl.patitas.ecommerce.security.AuthCookieService;
 import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.service.OrderService;
@@ -57,5 +58,10 @@ public class OrderController {
     ) {
         String guestCookie = authCookieService.extractCookieValue(request, AuthCookieService.GUEST_ORDER_COOKIE_NAME);
         return ResponseEntity.ok(orderService.getByOrderNumber(orderNumber, currentUser, guestCookie));
+    }
+
+    @GetMapping("/track/{orderNumber}")
+    public ResponseEntity<PublicOrderTrackingResponse> getPublicTracking(@PathVariable String orderNumber) {
+        return ResponseEntity.ok(orderService.getPublicTracking(orderNumber));
     }
 }

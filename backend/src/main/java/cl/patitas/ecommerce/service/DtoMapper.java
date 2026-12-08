@@ -107,9 +107,46 @@ public class DtoMapper {
             order.getShippingCostClp(),
             order.getTotalClp(),
             order.getOrderStatus(),
+            order.getDeliveryStatus(),
+            order.getDriverName(),
+            order.getDriverPhone(),
+            order.getDeliveryNotes(),
             order.getCreatedAt(),
             itemDtos,
             paymentDto
+        );
+    }
+
+    public PublicOrderTrackingResponse toPublicTracking(Order order) {
+        List<OrderItemResponse> itemDtos = order.getItems().stream()
+            .map(item -> new OrderItemResponse(
+                item.getId(),
+                item.getVariant().getId(),
+                item.getVariant().getProduct().getName(),
+                item.getVariant().getProduct().getBrand(),
+                item.getVariant().getWeightKg(),
+                item.getVariant().getSku(),
+                item.getQuantity(),
+                item.getUnitPriceClp(),
+                item.getUnitPriceClp() * item.getQuantity(),
+                item.isSubscription()
+            ))
+            .toList();
+
+        return new PublicOrderTrackingResponse(
+            order.getOrderNumber(),
+            order.getOrderStatus(),
+            order.getDeliveryStatus(),
+            order.getDeliveryType(),
+            order.getScheduledDeliveryDate(),
+            order.getDeliveryTimeWindow(),
+            order.getCommune(),
+            order.getDriverName(),
+            order.getDriverPhone(),
+            order.getDeliveryNotes(),
+            order.getTotalClp(),
+            order.getCreatedAt(),
+            itemDtos
         );
     }
 

@@ -1,7 +1,8 @@
 import { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ExternalLink, LogOut, ShieldCheck, Terminal } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import { clearSelectedDevTenant } from '../lib/tenant';
 
 interface SuperAdminLayoutProps {
   children: ReactNode;
@@ -47,14 +48,21 @@ export function SuperAdminLayout({ children }: SuperAdminLayoutProps) {
                 {user.email}
               </span>
             )}
-            <Link
-              to="/"
+            <a
+              href={
+                typeof window !== 'undefined' &&
+                (window.location.hostname === 'localhost' ||
+                  window.location.hostname === '127.0.0.1')
+                  ? '/?portal=1'
+                  : 'https://tienda.fodtech.cl'
+              }
+              onClick={() => clearSelectedDevTenant()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-700 hover:bg-slate-800"
             >
               <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-              <span className="hidden sm:inline">Volver a la vitrina</span>
-              <span className="sm:hidden">Vitrina</span>
-            </Link>
+              <span className="hidden sm:inline">Ver Portal FodTech</span>
+              <span className="sm:hidden">Portal</span>
+            </a>
             <button
               type="button"
               onClick={() => void handleLogout()}

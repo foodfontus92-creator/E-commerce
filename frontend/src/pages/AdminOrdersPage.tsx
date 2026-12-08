@@ -1,0 +1,484 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import {
+  CheckCircle,
+  Lock,
+  MessageCircle,
+  PackageCheck,
+  Save,
+  Truck,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import { api, extractErrorMessage } from '../lib/api';
+import {
+  DELIVERY_STATUS_LABEL,
+  DELIVERY_STATUS_STEPS,
+  ORDER_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
+  PAYMENT_STATUS_LABEL,
+  buildDriverRouteWhatsappUrl,
+  formatClp,
+  formatWeight,
+} from '../lib/format';
+import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
+import type {
+  DeliveryStatus,
+  OrderResponse,
+  OrderStatus,
+  UpdateOrderDeliveryPayload,
+} from '../types/api';
+
+interface DriverDraft {
+  deliveryStatus: DeliveryStatus;
+  driverName: string;
+  driverPhone: string;
+  deliveryNotes: string;
+}
+
+interface AdminOrdersPanelProps {
+  orders: OrderResponse[];
+  onApproveTransfer: (orderId: string) => Promise<void>;
+  onRejectTransfer: (orderId: string) => Promise<void>;
+  onStatusChange: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
+  onReload: () => Promise<void>;
+  onError: (msg: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+const NEXT_DELIVERY_STATUS: Partial<Record<DeliveryStatus, DeliveryStatus>> = {
+  PENDING: 'PREPARING',
+  PREPARING: 'OUT_FOR_DELIVERY',
+  OUT_FOR_DELIVERY: 'DELIVERED',
+};
+
+export function AdminOrdersPanel({
+  orders,
+  onApproveTransfer,
+  onRejectTransfer,
+  onStatusChange,
+  onReload,
+  onError,
+  onNotify,
+}: AdminOrdersPanelProps) {
+  const [drafts, setDrafts] = useState<Record<string, DriverDraft>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDrafts((prev) => {
+      const next: Record<string, DriverDraft> = { ...prev };
+      for (const order of orders) {
+        if (!next[order.id]) {
+          next[order.id] = {
+            deliveryStatus: order.deliveryStatus ?? 'PENDING',
+            driverName: order.driverName ?? '',
+            driverPhone: order.driverPhone ?? '',
+            deliveryNotes: order.deliveryNotes ?? '',
+          };
+        }
+      }
+      return next;
+    });
+  }, [orders]);
+
+  const getDraft = (order: OrderResponse): DriverDraft =>
+    drafts[order.id] ?? {
+      deliveryStatus: order.deliveryStatus ?? 'PENDING',
+      driverName: order.driverName ?? '',
+      driverPhone: order.driverPhone ?? '',
+      deliveryNotes: order.deliveryNotes ?? '',
+    };
+
+  const updateDraft = (orderId: string, patch: Partial<DriverDraft>, base: DriverDraft) => {
+    setDrafts((prev) => ({
+      ...prev,
+      [orderId]: { ...base, ...patch },
+    }));
+  };
+
+  const saveDelivery = async (order: OrderResponse, overrideStatus?: DeliveryStatus) => {
+    const draft = getDraft(order);
+    const payload: UpdateOrderDeliveryPayload = {
+      deliveryStatus: overrideStatus ?? draft.deliveryStatus,
+      driverName: draft.driverName.trim(),
+      driverPhone: draft.driverPhone.trim(),
+      deliveryNotes: draft.deliveryNotes.trim(),
+    };
+
+    setSavingId(order.id);
+    try {
+      await api.patch<OrderResponse>(`/admin/orders/${order.id}/delivery`, payload);
+      updateDraft(order.id, { deliveryStatus: payload.deliveryStatus }, draft);
+      onNotify(
+        `Despacho de ${order.orderNumber} actualizado a "${DELIVERY_STATUS_LABEL[payload.deliveryStatus]}".`
+      );
+      await onReload();
+    } catch (err) {
+      onError(extractErrorMessage(err, 'No se pudo actualizar el despacho.'));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  if (orders.length === 0) {
+    return (
+      <div className="rounded-3xl border border-sage-200 bg-white p-10 text-center text-sm text-ink/60">
+        No hay pedidos registrados todavía.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {orders.map((order) => {
+        const draft = getDraft(order);
+        const awaitingTransfer =
+          order.payment?.paymentMethod === 'BANK_TRANSFER' &&
+          order.payment?.status === 'AWAITING_VERIFICATION';
+        const nextStatus = NEXT_DELIVERY_STATUS[draft.deliveryStatus];
+        const previewOrder: OrderResponse = {
+          ...order,
+          deliveryStatus: draft.deliveryStatus,
+          driverName: draft.driverName,
+          driverPhone: draft.driverPhone,
+          deliveryNotes: draft.deliveryNotes,
+        };
+        const whatsappRouteUrl = buildDriverRouteWhatsappUrl(previewOrder);
+        const isSaving = savingId === order.id;
+
+        return (
+          <div
+            key={order.id}
+            className="space-y-4 rounded-3xl border border-sage-200 bg-white p-5 shadow-xs"
+          >
+            {/* Cabecera orden */}
+            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-extrabold text-ink">{order.orderNumber}</span>
+                  <span className="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
+                    {ORDER_STATUS_LABEL[order.orderStatus]}
+                  </span>
+                  <span className="rounded-full bg-terracotta-50 px-2.5 py-0.5 text-[11px] font-bold text-terracotta-600">
+                    Despacho: {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
+                  </span>
+                  {order.payment && (
+                    <span className="rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                      {PAYMENT_METHOD_LABEL[order.payment.paymentMethod]} ·{' '}
+                      {PAYMENT_STATUS_LABEL[order.payment.status]}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-ink/75">
+                  <strong>{order.customerName}</strong> ({order.customerWhatsapp} ·{' '}
+                  {order.customerEmail}) · Entrega: <strong>{order.scheduledDeliveryDate}</strong>{' '}
+                  ·{' '}
+                  {order.deliveryType === 'STORE_PICKUP'
+                    ? 'Retiro en tienda'
+                    : `${order.shippingAddress ?? ''}, ${order.commune ?? ''}`}
+                </p>
+                <p className="text-xs text-ink/65">
+                  {order.items
+                    .map((i) => `${i.quantity}x ${i.productName} (${formatWeight(i.weightKg)})`)
+                    .join(' · ')}
+                </p>
+                {order.payment?.transferReceiptUrl && (
+                  <p className="text-xs font-semibold text-terracotta-600">
+                    Comprobante: {order.payment.transferReceiptUrl}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="mr-1 text-base font-extrabold text-ink">
+                  {formatClp(order.totalClp)}
+                </span>
+
+                {awaitingTransfer && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void onApproveTransfer(order.id)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-bold text-white hover:bg-sage-600"
+                    >
+                      <CheckCircle className="h-3.5 w-3.5" />
+                      Aprobar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onRejectTransfer(order.id)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Rechazar
+                    </button>
+                  </>
+                )}
+
+                <select
+                  value={order.orderStatus}
+                  onChange={(e) => void onStatusChange(order.id, e.target.value as OrderStatus)}
+                  className="rounded-xl border border-sage-200 bg-oat px-3 py-2 text-xs font-bold"
+                >
+                  {Object.entries(ORDER_STATUS_LABEL).map(([val, label]) => (
+                    <option key={val} value={val}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Flujo 4 etapas + Repartidor + WhatsApp Ruta */}
+            <div className="rounded-2xl border border-sage-100 bg-oat/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {DELIVERY_STATUS_STEPS.map((step) => {
+                    const active = draft.deliveryStatus === step.key;
+                    return (
+                      <button
+                        key={step.key}
+                        type="button"
+                        onClick={() =>
+                          updateDraft(order.id, { deliveryStatus: step.key }, draft)
+                        }
+                        className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                          active
+                            ? 'bg-sage-500 text-white shadow-xs'
+                            : 'border border-sage-200 bg-white text-ink/70 hover:border-sage-400'
+                        }`}
+                      >
+                        {step.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {nextStatus && (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void saveDelivery(order, nextStatus)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:opacity-50"
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" />
+                      Avanzar a {DELIVERY_STATUS_LABEL[nextStatus]}
+                    </button>
+                  )}
+
+                  <a
+                    href={whatsappRouteUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Enviar ruta por WhatsApp
+                  </a>
+                </div>
+              </div>
+
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-3">
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink/65">
+                    <UserCheck className="h-3 w-3" />
+                    Repartidor asignado
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={draft.driverName}
+                    onChange={(e) =>
+                      updateDraft(order.id, { driverName: e.target.value }, draft)
+                    }
+                    placeholder="Nombre del repartidor"
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-ink/65">
+                    <Truck className="h-3 w-3" />
+                    WhatsApp Repartidor
+                  </label>
+                  <input
+                    type="tel"
+                    maxLength={30}
+                    value={draft.driverPhone}
+                    onChange={(e) =>
+                      updateDraft(order.id, { driverPhone: e.target.value }, draft)
+                    }
+                    placeholder="+569..."
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-bold text-ink/65">
+                    Notas de entrega
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={draft.deliveryNotes}
+                    onChange={(e) =>
+                      updateDraft(order.id, { deliveryNotes: e.target.value }, draft)
+                    }
+                    placeholder="Ej: Conserjería, timbre 4B..."
+                    className="w-full rounded-xl border border-sage-200 bg-white px-3 py-2 text-xs focus:border-sage-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-end sm:col-span-2">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => void saveDelivery(order)}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sage-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-sage-600 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {isSaving ? 'Guardando...' : 'Guardar ruta'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AdminOrdersPage() {
+  const user = useAuthStore((s) => s.user);
+  const initialized = useAuthStore((s) => s.initialized);
+  const allowClientAdmin = useTenantStore((s) => s.allowClientAdmin);
+  const storeName = useTenantStore((s) => s.name);
+
+  const [orders, setOrders] = useState<OrderResponse[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get<OrderResponse[]>('/admin/orders');
+      setOrders(data);
+      setError(null);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudieron cargar los pedidos.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
+      void loadOrders();
+    }
+  }, [initialized, user?.role, allowClientAdmin, loadOrders]);
+
+  if (!initialized) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-ink/60">
+        Verificando permisos de administrador...
+      </div>
+    );
+  }
+
+  if (!user || user.role !== 'ROLE_ADMIN') {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!allowClientAdmin) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="rounded-3xl border border-amber-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-ink">Plan Web Administrada</h1>
+          <p className="mt-2 text-sm text-ink/70">
+            La tienda <strong>{storeName || 'actual'}</strong> opera bajo la modalidad{' '}
+            <strong>Web Administrada por FodTech</strong>. La autogestión en{' '}
+            <code>/admin</code> está deshabilitada para este plan.
+          </p>
+          <Link
+            to="/"
+            className="mt-6 inline-block rounded-2xl bg-sage-500 px-6 py-3 text-sm font-bold text-white"
+          >
+            Volver a la tienda
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3500);
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-ink">
+            Gestión de Pedidos y Repartidores
+          </h1>
+          <p className="text-xs text-ink/65">
+            Flujo de entrega, asignación de conductor y envío de hoja de ruta por WhatsApp.
+          </p>
+        </div>
+        <Link
+          to="/admin"
+          className="rounded-xl border border-sage-200 bg-white px-4 py-2 text-xs font-bold text-ink hover:border-sage-500"
+        >
+          Volver al Panel Admin
+        </Link>
+      </div>
+
+      {toast && (
+        <div className="mb-4 rounded-2xl border border-sage-200 bg-sage-50 p-3 text-xs font-bold text-sage-700">
+          {toast}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+          {error}
+        </div>
+      )}
+
+      {loading && orders.length === 0 ? (
+        <div className="rounded-3xl border border-sage-200 bg-white p-10 text-center text-sm text-ink/60">
+          Cargando pedidos...
+        </div>
+      ) : (
+        <AdminOrdersPanel
+          orders={orders}
+          onApproveTransfer={async (orderId) => {
+            await api.post(`/admin/orders/${orderId}/approve-transfer`);
+            notify('Transferencia aprobada y stock descontado.');
+            await loadOrders();
+          }}
+          onRejectTransfer={async (orderId) => {
+            await api.post(`/admin/orders/${orderId}/reject-transfer`);
+            notify('Transferencia rechazada y orden anulada.');
+            await loadOrders();
+          }}
+          onStatusChange={async (orderId, orderStatus) => {
+            await api.patch(`/admin/orders/${orderId}/status`, { orderStatus });
+            notify('Estado de orden actualizado.');
+            await loadOrders();
+          }}
+          onReload={loadOrders}
+          onError={(msg) => setError(msg)}
+          onNotify={notify}
+        />
+      )}
+    </div>
+  );
+}

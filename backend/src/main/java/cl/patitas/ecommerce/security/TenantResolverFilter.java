@@ -26,7 +26,8 @@ import java.util.Set;
 public class TenantResolverFilter extends OncePerRequestFilter {
 
     public static final String TENANT_HEADER = "X-Tenant-Slug";
-    public static final String DEFAULT_TENANT_SLUG = "patitas";
+    public static final String DEFAULT_TENANT_SLUG = "el-leon";
+    public static final String LEGACY_DEFAULT_TENANT_SLUG = "patitas";
     private static final Set<String> DEFAULT_HOSTS = Set.of(
         "localhost",
         "127.0.0.1",
@@ -51,6 +52,12 @@ public class TenantResolverFilter extends OncePerRequestFilter {
         @NonNull FilterChain filterChain
     ) throws ServletException, IOException {
         if (HttpMethod.OPTIONS.matches(request.getMethod())) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String uri = request.getRequestURI();
+        if (uri != null && uri.startsWith("/api/v1/platform/")) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -100,7 +107,16 @@ public class TenantResolverFilter extends OncePerRequestFilter {
         }
 
         String slug = extractSlugFromHost(host);
-        return tenantRepository.findBySlugIgnoreCase(slug);
+        if (slug != null) {
+            return tenantRepository.findBySlugIgnoreCase(slug);
+        }
+        return resolveDefaultTenant();
+    }
+
+    private Optional<Tenant> resolveDefaultTenant() {
+        return tenantRepository.findBySlugIgnoreCase(DEFAULT_TENANT_SLUG)
+            .or(() -> tenantRepository.findBySlugIgnoreCase(LEGACY_DEFAULT_TENANT_SLUG))
+            .or(() -> tenantRepository.findAllByActiveTrue().stream().findFirst());
     }
 
     private String extractRequestHost(HttpServletRequest request) {
@@ -133,7 +149,7 @@ public class TenantResolverFilter extends OncePerRequestFilter {
 
     private String extractSlugFromHost(String host) {
         if (host == null || host.isBlank() || DEFAULT_HOSTS.contains(host)) {
-            return DEFAULT_TENANT_SLUG;
+            return null;
         }
 
         if (host.endsWith(".tienda.fodtech.cl")) {
@@ -150,7 +166,7 @@ public class TenantResolverFilter extends OncePerRequestFilter {
             }
         }
 
-        return DEFAULT_TENANT_SLUG;
+        return null;
     }
 
     private String stripPort(String host) {

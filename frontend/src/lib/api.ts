@@ -30,7 +30,12 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
 const AUTH_SKIP_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
 
 api.interceptors.request.use((config) => {
-  config.headers['X-Tenant-Slug'] = resolveTenantSlug();
+  const slug = resolveTenantSlug();
+  if (slug) {
+    config.headers['X-Tenant-Slug'] = slug;
+  } else {
+    delete config.headers['X-Tenant-Slug'];
+  }
   return config;
 });
 

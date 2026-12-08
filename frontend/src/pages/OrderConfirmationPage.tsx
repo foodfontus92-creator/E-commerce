@@ -6,11 +6,14 @@ import {
   Copy,
   Check,
   MessageCircle,
+  Truck,
   Upload,
   Wallet,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
 import {
+  DELIVERY_STATUS_LABEL,
+  DELIVERY_STATUS_STEPS,
   ORDER_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
@@ -335,6 +338,57 @@ export function OrderConfirmationPage() {
             <span>Total</span>
             <span>{formatClp(order.totalClp)}</span>
           </div>
+        </div>
+
+        {/* Estado de Despacho y Repartidor */}
+        <div className="mt-6 rounded-2xl border border-sage-200 bg-oat p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-sage-700">
+              <Truck className="h-4 w-4" />
+              Seguimiento de Despacho · {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
+            </span>
+            <Link
+              to={`/seguimiento/${order.orderNumber}`}
+              className="text-xs font-bold text-sage-700 underline"
+            >
+              Ver enlace público de seguimiento →
+            </Link>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {DELIVERY_STATUS_STEPS.map((step, idx) => {
+              const currentIdx = DELIVERY_STATUS_STEPS.findIndex(
+                (s) => s.key === (order.deliveryStatus ?? 'PENDING')
+              );
+              const active = currentIdx >= idx;
+              return (
+                <div
+                  key={step.key}
+                  className={`rounded-xl border px-3 py-2 text-center text-[11px] font-bold ${
+                    active
+                      ? 'border-sage-500 bg-sage-500 text-white'
+                      : 'border-sage-200 bg-white text-ink/50'
+                  }`}
+                >
+                  {step.label}
+                </div>
+              );
+            })}
+          </div>
+          {(order.driverName || order.driverPhone || order.deliveryNotes) && (
+            <div className="mt-3 text-xs text-ink/80">
+              {order.driverName && (
+                <span>
+                  <strong>Repartidor:</strong> {order.driverName}{' '}
+                </span>
+              )}
+              {order.driverPhone && (
+                <span>({order.driverPhone})</span>
+              )}
+              {order.deliveryNotes && (
+                <p className="mt-1 text-ink/65">Notas: {order.deliveryNotes}</p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">

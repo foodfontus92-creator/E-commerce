@@ -1,6 +1,7 @@
 package cl.patitas.ecommerce.controller;
 
 import cl.patitas.ecommerce.dto.AdminDtos.DispatchRouteResponse;
+import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderDeliveryRequest;
 import cl.patitas.ecommerce.dto.AdminDtos.UpdateOrderStatusRequest;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
@@ -86,6 +87,15 @@ public class AdminController {
         @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
         return ResponseEntity.ok(adminDispatchService.updateOrderStatus(id, request));
+    }
+
+    @PatchMapping("/orders/{id}/delivery")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<OrderResponse> updateOrderDelivery(
+        @PathVariable UUID id,
+        @Valid @RequestBody UpdateOrderDeliveryRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateOrderDelivery(id, request));
     }
 
     @PostMapping("/orders/{id}/approve-transfer")
