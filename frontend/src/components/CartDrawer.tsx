@@ -114,16 +114,16 @@ export function CartDrawer() {
         onClick={() => setDrawerOpen(false)}
       />
 
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-oat shadow-2xl">
-        <div className="flex items-center justify-between border-b border-sage-200 bg-white px-5 py-4">
-          <div>
-            <h2 className="text-lg font-extrabold text-ink">Tu Carrito ({totals.itemCount})</h2>
-            <p className="text-xs text-ink/60">Revisa tu pedido antes de pagar</p>
+      <aside className="relative z-10 flex h-full w-full max-w-full flex-col overflow-x-hidden bg-oat shadow-2xl sm:max-w-md">
+        <div className="flex w-full max-w-full items-center justify-between gap-2 border-b border-sage-200 bg-white px-4 py-4 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-extrabold text-ink">Tu Carrito ({totals.itemCount})</h2>
+            <p className="truncate text-xs text-ink/60">Revisa tu pedido antes de pagar</p>
           </div>
           <button
             type="button"
             onClick={() => setDrawerOpen(false)}
-            className="rounded-full p-2 text-ink/60 transition hover:bg-sand hover:text-ink"
+            className="shrink-0 rounded-full p-2 text-ink/60 transition hover:bg-sand hover:text-ink"
             aria-label="Cerrar carrito"
           >
             <X className="h-5 w-5" />
@@ -131,7 +131,7 @@ export function CartDrawer() {
         </div>
 
         {/* Barra de envío gratis */}
-        <div className="border-b border-sage-200/80 bg-sage-50 px-5 py-3">
+        <div className="w-full max-w-full overflow-x-hidden border-b border-sage-200/80 bg-sage-50 px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2 text-xs font-semibold text-sage-700">
             <Truck className="h-4 w-4 shrink-0" />
             {totals.missingForFreeShippingClp > 0 ? (
@@ -152,7 +152,7 @@ export function CartDrawer() {
         </div>
 
         {/* Items */}
-        <div className="flex-1 space-y-3 overflow-y-auto p-5">
+        <div className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto p-4 sm:p-5">
           {items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sand text-sage-600">
@@ -172,40 +172,40 @@ export function CartDrawer() {
               return (
                 <div
                   key={`${item.variantId}-${item.isSubscription}`}
-                  className="rounded-2xl border border-sage-200 bg-white p-3.5 shadow-sm"
+                  className="w-full max-w-full overflow-x-hidden rounded-2xl border border-sage-200 bg-white p-3.5 shadow-sm"
                 >
-                  <div className="flex gap-3">
+                  <div className="flex min-w-0 gap-3">
                     <img
                       src={item.imageUrl}
                       alt={item.productName}
                       className="h-16 w-16 shrink-0 rounded-xl object-cover"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="truncate text-sm font-bold text-ink">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <h3 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">
                           {item.productName}
                         </h3>
                         <button
                           type="button"
                           onClick={() => removeItem(item.variantId, item.isSubscription)}
-                          className="text-ink/40 transition hover:text-red-600"
+                          className="shrink-0 text-ink/40 transition hover:text-red-600"
                           title="Eliminar"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
-                      <p className="text-xs text-ink/65">
+                      <p className="truncate text-xs text-ink/65">
                         {item.brand} · {formatWeight(item.weightKg)}
                       </p>
                       {isFrozenColdChainProduct(item.productName, item.categoryName) && (
                         <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                          <Snowflake className="h-3 w-3" />
+                          <Snowflake className="h-3 w-3 shrink-0" />
                           Congelado · Cadena de frío
                         </span>
                       )}
 
-                      <div className="mt-2 flex items-center justify-between">
-                        <div className="inline-flex items-center rounded-xl border border-sage-200 bg-oat">
+                      <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
+                        <div className="inline-flex shrink-0 items-center rounded-xl border border-sage-200 bg-oat">
                           <button
                             type="button"
                             onClick={() =>
@@ -235,14 +235,14 @@ export function CartDrawer() {
                           </button>
                         </div>
 
-                        <span className="text-sm font-extrabold text-ink">
+                        <span className="shrink-0 text-sm font-extrabold tabular-nums text-ink">
                           {formatClp(unitPrice * item.quantity)}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
                         item.isSubscription
@@ -260,9 +260,9 @@ export function CartDrawer() {
                       onClick={() =>
                         toggleItemSubscription(item.variantId, item.isSubscription)
                       }
-                      className="inline-flex items-center gap-1 rounded-xl border border-sage-200 bg-oat px-2.5 py-1 text-[11px] font-bold text-ink/80 transition hover:border-sage-400"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sage-200 bg-oat px-2.5 py-1 text-[11px] font-bold text-ink/80 transition hover:border-sage-400"
                     >
-                      <RefreshCw className="h-3 w-3 text-terracotta-500" />
+                      <RefreshCw className="h-3 w-3 shrink-0 text-terracotta-500" />
                       {item.isSubscription
                         ? 'Cambiar a Compra Única'
                         : `Suscribirme (-${item.subscriptionDiscountPercent}% dcto.)`}
@@ -276,27 +276,31 @@ export function CartDrawer() {
 
         {/* Resumen */}
         {items.length > 0 && (
-          <div className="border-t border-sage-200 bg-white p-5">
+          <div className="w-full max-w-full overflow-x-hidden border-t border-sage-200 bg-white p-4 sm:p-5">
             <div className="space-y-1.5 text-sm">
               {totals.subscriptionSavingsClp > 0 && (
-                <div className="flex justify-between text-xs font-semibold text-terracotta-600">
-                  <span>Ahorro por suscripción</span>
-                  <span>-{formatClp(totals.subscriptionSavingsClp)}</span>
+                <div className="flex min-w-0 items-center justify-between gap-2 text-xs font-semibold text-terracotta-600">
+                  <span className="min-w-0 truncate">Ahorro por suscripción</span>
+                  <span className="shrink-0 tabular-nums">
+                    -{formatClp(totals.subscriptionSavingsClp)}
+                  </span>
                 </div>
               )}
-              <div className="flex justify-between text-ink/75">
-                <span>Subtotal</span>
-                <span className="font-semibold">{formatClp(totals.subtotalClp)}</span>
+              <div className="flex min-w-0 items-center justify-between gap-2 text-ink/75">
+                <span className="min-w-0 truncate">Subtotal</span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {formatClp(totals.subtotalClp)}
+                </span>
               </div>
-              <div className="flex justify-between text-ink/75">
-                <span>Despacho estimado</span>
-                <span className="font-semibold">
+              <div className="flex min-w-0 items-center justify-between gap-2 text-ink/75">
+                <span className="min-w-0 truncate">Despacho estimado</span>
+                <span className="shrink-0 font-semibold tabular-nums">
                   {totals.shippingCostClp === 0 ? 'Gratis' : formatClp(totals.shippingCostClp)}
                 </span>
               </div>
-              <div className="flex justify-between border-t border-sage-100 pt-2 text-base font-extrabold text-ink">
-                <span>Total</span>
-                <span>{formatClp(totals.totalClp)}</span>
+              <div className="flex min-w-0 items-center justify-between gap-2 border-t border-sage-100 pt-2 text-base font-extrabold text-ink">
+                <span className="min-w-0">Total</span>
+                <span className="shrink-0 tabular-nums">{formatClp(totals.totalClp)}</span>
               </div>
             </div>
 

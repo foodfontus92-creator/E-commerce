@@ -239,14 +239,16 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Sub-barra móvil: enlaces directos y buscador en pantallas pequeñas */}
-      <div className="flex items-center justify-between gap-2 border-t border-sage-200/60 px-4 py-2 md:hidden">
-        <div className="flex items-center gap-2 text-xs font-bold">
+      {/* Sub-barra móvil: carrusel horizontal de enlaces y buscador */}
+      <div className="flex flex-col gap-2 border-t border-sage-200/60 px-4 py-2 md:hidden">
+        <div className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto whitespace-nowrap text-xs font-bold">
           <NavLink
             to="/"
             end
             className={({ isActive }) =>
-              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+              `shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 ${
+                isActive ? 'bg-sage-500 text-white' : 'text-ink/75'
+              }`
             }
           >
             Inicio
@@ -254,7 +256,9 @@ export function Navbar() {
           <NavLink
             to="/catalogo"
             className={({ isActive }) =>
-              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+              `shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 ${
+                isActive ? 'bg-sage-500 text-white' : 'text-ink/75'
+              }`
             }
           >
             Catálogo
@@ -262,18 +266,20 @@ export function Navbar() {
           <NavLink
             to="/ofertas"
             className={({ isActive }) =>
-              `inline-flex items-center gap-1 rounded-lg px-2.5 py-1 ${
+              `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 ${
                 isActive ? 'bg-terracotta-500 text-white' : 'bg-terracotta-50 text-terracotta-600'
               }`
             }
           >
-            <Flame className="h-3 w-3" />
+            <Flame className="h-3 w-3 shrink-0" />
             Ofertas
           </NavLink>
           <NavLink
             to="/contacto"
             className={({ isActive }) =>
-              `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+              `shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 ${
+                isActive ? 'bg-sage-500 text-white' : 'text-ink/75'
+              }`
             }
           >
             Contacto
@@ -282,7 +288,9 @@ export function Navbar() {
             <NavLink
               to="/account"
               className={({ isActive }) =>
-                `rounded-lg px-2.5 py-1 ${isActive ? 'bg-sage-500 text-white' : 'text-ink/75'}`
+                `shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 ${
+                  isActive ? 'bg-sage-500 text-white' : 'text-ink/75'
+                }`
               }
             >
               Mis Pedidos
@@ -290,7 +298,7 @@ export function Navbar() {
           )}
         </div>
 
-        <div className="relative flex-1 sm:hidden">
+        <div className="relative w-full sm:hidden">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink/45" />
           <input
             type="text"

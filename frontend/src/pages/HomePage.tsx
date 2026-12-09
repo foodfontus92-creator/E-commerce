@@ -332,7 +332,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
       )}
 
       {/* Catálogo y Filtros */}
-      <section id="catalogo" className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <section id="catalogo" className="mx-auto max-w-7xl px-4 pt-6 pb-24 sm:px-6 sm:pb-12 lg:px-8">
         <div className="flex flex-col justify-between gap-4 rounded-3xl border border-sage-200 bg-white p-5 shadow-xs lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-ink">
             <SlidersHorizontal className="h-4 w-4 text-sage-600" />
