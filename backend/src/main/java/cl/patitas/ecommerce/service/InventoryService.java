@@ -32,4 +32,13 @@ public class InventoryService {
             variantRepository.save(variant);
         }
     }
+
+    public void restockOrderItems(Order order) {
+        for (OrderItem item : order.getItems()) {
+            ProductVariant variant = variantRepository.findByIdForUpdate(item.getVariant().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada: " + item.getVariant().getId()));
+            variant.setStock(variant.getStock() + item.getQuantity());
+            variantRepository.save(variant);
+        }
+    }
 }

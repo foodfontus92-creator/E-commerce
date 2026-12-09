@@ -11,11 +11,14 @@ import cl.patitas.ecommerce.dto.OrderDtos.OrderItemResponse;
 import cl.patitas.ecommerce.dto.OrderDtos.OrderResponse;
 import cl.patitas.ecommerce.dto.ProductDtos.*;
 import cl.patitas.ecommerce.exception.BusinessValidationException;
+import cl.patitas.ecommerce.exception.ResourceConflictException;
 import cl.patitas.ecommerce.exception.ResourceNotFoundException;
 import cl.patitas.ecommerce.repository.*;
 import cl.patitas.ecommerce.security.InputSanitizer;
 import cl.patitas.ecommerce.security.SecurityUser;
 import cl.patitas.ecommerce.security.TenantContext;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,9 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.TextStyle;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -39,6 +47,7 @@ public class AdminDispatchService {
     private final CouponRepository couponRepository;
     private final UserRepository userRepository;
     private final StoreDriverRepository storeDriverRepository;
+    private final CashClosureRepository cashClosureRepository;
     private final OrderRepository orderRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
@@ -52,6 +61,7 @@ public class AdminDispatchService {
     private final DeliveryProperties deliveryProperties;
     private final InputSanitizer inputSanitizer;
     private final DtoMapper dtoMapper;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public AdminDispatchService(
@@ -61,6 +71,7 @@ public class AdminDispatchService {
         CouponRepository couponRepository,
         UserRepository userRepository,
         StoreDriverRepository storeDriverRepository,
+        CashClosureRepository cashClosureRepository,
         OrderRepository orderRepository,
         SubscriptionRepository subscriptionRepository,
         PaymentTransactionRepository paymentTransactionRepository,
@@ -74,6 +85,7 @@ public class AdminDispatchService {
         DeliveryProperties deliveryProperties,
         InputSanitizer inputSanitizer,
         DtoMapper dtoMapper,
+        ObjectMapper objectMapper,
         Clock clock
     ) {
         this.productRepository = productRepository;
@@ -82,6 +94,7 @@ public class AdminDispatchService {
         this.couponRepository = couponRepository;
         this.userRepository = userRepository;
         this.storeDriverRepository = storeDriverRepository;
+        this.cashClosureRepository = cashClosureRepository;
         this.orderRepository = orderRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
@@ -95,6 +108,7 @@ public class AdminDispatchService {
         this.deliveryProperties = deliveryProperties;
         this.inputSanitizer = inputSanitizer;
         this.dtoMapper = dtoMapper;
+        this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
@@ -290,31 +304,95 @@ public class AdminDispatchService {
 
     @Transactional(readOnly = true)
     public OrderSummaryResponse getOrdersSummary() {
+        return getOrdersSummary("ALL", null);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderSummaryResponse getOrdersSummary(String periodParam, LocalDate referenceDateParam) {
         Long tenantId = TenantContext.requireTenantId();
         requireClientAdminAllowed(tenantId);
-        List<Order> orders = orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId);
+
+        String period = normalizePeriod(periodParam);
+        ZoneId santiago = ClockConfig.SANTIAGO_ZONE;
+        LocalDate refDate = referenceDateParam != null
+            ? referenceDateParam
+            : LocalDate.now(clock.withZone(santiago));
+
+        OffsetDateTime periodStart = null;
+        OffsetDateTime periodEnd = null;
+        switch (period) {
+            case "DAILY" -> {
+                periodStart = refDate.atStartOfDay(santiago).toOffsetDateTime();
+                periodEnd = refDate.plusDays(1).atStartOfDay(santiago).toOffsetDateTime();
+            }
+            case "WEEKLY" -> {
+                LocalDate monday = refDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                periodStart = monday.atStartOfDay(santiago).toOffsetDateTime();
+                periodEnd = monday.plusDays(7).atStartOfDay(santiago).toOffsetDateTime();
+            }
+            case "MONTHLY" -> {
+                LocalDate firstDay = refDate.withDayOfMonth(1);
+                periodStart = firstDay.atStartOfDay(santiago).toOffsetDateTime();
+                periodEnd = firstDay.plusMonths(1).atStartOfDay(santiago).toOffsetDateTime();
+            }
+            case "YEARLY" -> {
+                LocalDate janFirst = refDate.withDayOfYear(1);
+                periodStart = janFirst.atStartOfDay(santiago).toOffsetDateTime();
+                periodEnd = janFirst.plusYears(1).atStartOfDay(santiago).toOffsetDateTime();
+            }
+            default -> {
+                // ALL: sin límite temporal
+            }
+        }
+
+        final OffsetDateTime rangeStart = periodStart;
+        final OffsetDateTime rangeEnd = periodEnd;
+        List<Order> allOrders = orderRepository.findAllByTenantIdOrderByCreatedAtDesc(tenantId);
+        List<Order> filteredOrders = (rangeStart == null || rangeEnd == null)
+            ? allOrders
+            : allOrders.stream()
+                .filter(o -> o.getCreatedAt() != null
+                    && !o.getCreatedAt().isBefore(rangeStart)
+                    && o.getCreatedAt().isBefore(rangeEnd))
+                .toList();
+
         Map<String, Long> byStatus = new LinkedHashMap<>();
-        long paidRevenueClp = 0L;
+        long totalRevenue = 0L;
+        long validOrdersCount = 0L;
+        long shippingRevenue = 0L;
+        long discountsTotal = 0L;
+        long returnsTotal = 0L;
+        long returnsCount = 0L;
         long pendingPaymentCount = 0L;
         long inDeliveryCount = 0L;
         long deliveredCount = 0L;
 
-        for (Order o : orders) {
+        Map<String, long[]> paymentMethodAgg = new LinkedHashMap<>();
+
+        for (Order o : filteredOrders) {
             String statusKey = o.getOrderStatus() != null ? o.getOrderStatus().name() : "UNKNOWN";
             byStatus.merge(statusKey, 1L, Long::sum);
 
-            boolean hasApprovedPayment = o.getPaymentTransactions().stream()
-                .anyMatch(tx -> tx.getStatus() == PaymentStatus.APPROVED);
+            boolean hasApprovedPayment = hasApprovedPayment(o);
+            boolean isPaidValid = isPaidValidOrder(o, hasApprovedPayment);
 
-            if (o.getOrderStatus() != OrderStatus.CANCELLED && (
-                hasApprovedPayment
-                    || o.getOrderStatus() == OrderStatus.CONFIRMED
-                    || o.getOrderStatus() == OrderStatus.PREPARING
-                    || o.getOrderStatus() == OrderStatus.OUT_FOR_DELIVERY
-                    || o.getOrderStatus() == OrderStatus.DELIVERED
-            )) {
-                paidRevenueClp += o.getTotalClp() != null ? o.getTotalClp().longValue() : 0L;
+            if (isPaidValid) {
+                long orderTotal = o.getTotalClp() != null ? o.getTotalClp().longValue() : 0L;
+                totalRevenue += orderTotal;
+                validOrdersCount++;
+                shippingRevenue += o.getShippingCostClp() != null ? o.getShippingCostClp().longValue() : 0L;
+                long couponDiscount = o.getDiscountClp() != null ? o.getDiscountClp().longValue() : 0L;
+                discountsTotal += couponDiscount + calculateSubscriptionSavings(o);
+
+                String methodKey = resolveOrderPaymentMethodKey(o);
+                long[] acc = paymentMethodAgg.computeIfAbsent(methodKey, k -> new long[2]);
+                acc[0] += 1L;
+                acc[1] += orderTotal;
+            } else if (o.getOrderStatus() == OrderStatus.REFUNDED) {
+                returnsCount++;
+                returnsTotal += o.getTotalClp() != null ? o.getTotalClp().longValue() : 0L;
             }
+
             if (!hasApprovedPayment && o.getOrderStatus() == OrderStatus.CREATED) {
                 pendingPaymentCount++;
             }
@@ -326,14 +404,287 @@ public class AdminDispatchService {
             }
         }
 
+        long averageTicket = validOrdersCount > 0 ? Math.round((double) totalRevenue / validOrdersCount) : 0L;
+        List<PaymentMethodMetricDto> paymentBreakdown = paymentMethodAgg.entrySet().stream()
+            .map(e -> new PaymentMethodMetricDto(e.getKey(), e.getValue()[0], e.getValue()[1]))
+            .toList();
+        List<TimeSeriesPointDto> timeBreakdown = buildTimeSeriesBreakdown(period, refDate, santiago, filteredOrders);
+
         return new OrderSummaryResponse(
-            orders.size(),
+            filteredOrders.size(),
             byStatus,
-            paidRevenueClp,
+            totalRevenue,
             pendingPaymentCount,
             inDeliveryCount,
-            deliveredCount
+            deliveredCount,
+            period,
+            refDate,
+            periodStart,
+            periodEnd,
+            totalRevenue,
+            validOrdersCount,
+            averageTicket,
+            shippingRevenue,
+            discountsTotal,
+            returnsTotal,
+            returnsCount,
+            paymentBreakdown,
+            timeBreakdown
         );
+    }
+
+    @Transactional
+    public CashClosureResponse createCashClosure(CreateCashClosureRequest request, SecurityUser principal) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+
+        ZoneId santiago = ClockConfig.SANTIAGO_ZONE;
+        LocalDate closureDate = (request != null && request.closureDate() != null)
+            ? request.closureDate()
+            : LocalDate.now(clock.withZone(santiago));
+
+        if (cashClosureRepository.existsByTenantIdAndClosureDate(tenantId, closureDate)) {
+            throw new ResourceConflictException(
+                "Ya existe un cierre de caja registrado para el día " + closureDate + "."
+            );
+        }
+
+        OrderSummaryResponse daily = getOrdersSummary("DAILY", closureDate);
+        long returnsTotal = daily.returnsTotal();
+        long netTotal = daily.totalRevenue();
+        long totalSales = netTotal + returnsTotal;
+        int ordersCount = (int) daily.ordersCount();
+
+        Map<String, Object> breakdownMap = new LinkedHashMap<>();
+        breakdownMap.put("paymentMethods", daily.paymentMethodBreakdown());
+        breakdownMap.put("shippingRevenue", daily.shippingRevenue());
+        breakdownMap.put("discountsTotal", daily.discountsTotal());
+        breakdownMap.put("returnsCount", daily.returnsCount());
+
+        String breakdownJson;
+        try {
+            breakdownJson = objectMapper.writeValueAsString(breakdownMap);
+        } catch (JsonProcessingException ex) {
+            breakdownJson = "{}";
+        }
+
+        String cleanNotes = (request != null && request.notes() != null && !request.notes().isBlank())
+            ? inputSanitizer.sanitizePlainText(request.notes())
+            : null;
+
+        CashClosure closure = new CashClosure();
+        closure.setTenantId(tenantId);
+        closure.setClosureDate(closureDate);
+        closure.setPeriodStart(daily.periodStart());
+        closure.setPeriodEnd(daily.periodEnd());
+        closure.setTotalSales(totalSales);
+        closure.setTotalReturns(returnsTotal);
+        closure.setNetTotal(netTotal);
+        closure.setOrdersCount(ordersCount);
+        closure.setBreakdownJson(breakdownJson);
+        closure.setNotes(cleanNotes);
+        closure.setClosedByUserId(principal != null ? principal.getId() : null);
+        closure.setClosedByEmail(resolveCurrentActorEmail());
+        closure.setClosedAt(OffsetDateTime.now(clock));
+
+        CashClosure saved = cashClosureRepository.save(closure);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "CASH_CLOSURE_CREATED",
+            "CASH_CLOSURE",
+            closureDate.toString(),
+            "orders=" + ordersCount + "; totalSales=" + totalSales + "; returns=" + returnsTotal + "; net=" + netTotal
+        );
+        return toCashClosureResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CashClosureResponse> listCashClosures() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return cashClosureRepository.findAllByTenantIdOrderByClosureDateDescClosedAtDesc(tenantId).stream()
+            .map(this::toCashClosureResponse)
+            .toList();
+    }
+
+    private CashClosureResponse toCashClosureResponse(CashClosure c) {
+        return new CashClosureResponse(
+            c.getId(),
+            c.getClosureDate(),
+            c.getPeriodStart(),
+            c.getPeriodEnd(),
+            c.getTotalSales(),
+            c.getTotalReturns(),
+            c.getNetTotal(),
+            c.getOrdersCount(),
+            c.getBreakdownJson(),
+            c.getNotes(),
+            c.getClosedByUserId(),
+            c.getClosedByEmail(),
+            c.getClosedAt()
+        );
+    }
+
+    private String normalizePeriod(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "ALL";
+        }
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "DAILY", "WEEKLY", "MONTHLY", "YEARLY", "ALL" -> normalized;
+            default -> throw new BusinessValidationException(
+                "Período de métricas inválido. Usa DAILY, WEEKLY, MONTHLY, YEARLY o ALL."
+            );
+        };
+    }
+
+    private boolean hasApprovedPayment(Order o) {
+        return o.getPaymentTransactions().stream()
+            .anyMatch(tx -> tx.getStatus() == PaymentStatus.APPROVED);
+    }
+
+    private boolean isPaidValidOrder(Order o, boolean hasApprovedPayment) {
+        return o.getOrderStatus() != OrderStatus.CANCELLED
+            && o.getOrderStatus() != OrderStatus.REFUNDED
+            && (hasApprovedPayment
+                || o.getOrderStatus() == OrderStatus.CONFIRMED
+                || o.getOrderStatus() == OrderStatus.PREPARING
+                || o.getOrderStatus() == OrderStatus.OUT_FOR_DELIVERY
+                || o.getOrderStatus() == OrderStatus.DELIVERED);
+    }
+
+    private long calculateSubscriptionSavings(Order order) {
+        long savings = 0L;
+        if (order.getItems() == null) {
+            return 0L;
+        }
+        for (OrderItem item : order.getItems()) {
+            if (item.isSubscription() && item.getVariant() != null && item.getVariant().getPriceClp() != null) {
+                int regular = item.getVariant().getPriceClp();
+                int charged = item.getUnitPriceClp() != null ? item.getUnitPriceClp() : regular;
+                int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+                if (regular > charged && qty > 0) {
+                    savings += (long) (regular - charged) * qty;
+                }
+            }
+        }
+        return savings;
+    }
+
+    private String resolveOrderPaymentMethodKey(Order order) {
+        if (order.getPaymentTransactions() == null || order.getPaymentTransactions().isEmpty()) {
+            return "SIN_REGISTRO";
+        }
+        PaymentTransaction tx = order.getPaymentTransactions().getFirst();
+        return tx.getPaymentMethod() != null ? tx.getPaymentMethod().name() : "SIN_REGISTRO";
+    }
+
+    private List<TimeSeriesPointDto> buildTimeSeriesBreakdown(
+        String period,
+        LocalDate refDate,
+        ZoneId santiago,
+        List<Order> filteredOrders
+    ) {
+        Locale esCl = Locale.forLanguageTag("es-CL");
+        Map<String, String> labels = new LinkedHashMap<>();
+        Map<String, long[]> buckets = new LinkedHashMap<>();
+
+        switch (period) {
+            case "DAILY" -> {
+                for (int h = 0; h < 24; h++) {
+                    String key = String.format("%02d", h);
+                    labels.put(key, key + ":00");
+                    buckets.put(key, new long[3]);
+                }
+            }
+            case "WEEKLY" -> {
+                LocalDate monday = refDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                for (int i = 0; i < 7; i++) {
+                    LocalDate d = monday.plusDays(i);
+                    String key = d.toString();
+                    String dayName = capitalizeShort(d.getDayOfWeek().getDisplayName(TextStyle.SHORT, esCl));
+                    labels.put(key, dayName + " " + String.format("%02d", d.getDayOfMonth()));
+                    buckets.put(key, new long[3]);
+                }
+            }
+            case "MONTHLY" -> {
+                LocalDate first = refDate.withDayOfMonth(1);
+                int length = first.lengthOfMonth();
+                for (int dNum = 1; dNum <= length; dNum++) {
+                    LocalDate d = first.withDayOfMonth(dNum);
+                    String key = d.toString();
+                    labels.put(key, String.format("%02d", dNum));
+                    buckets.put(key, new long[3]);
+                }
+            }
+            case "YEARLY" -> {
+                int year = refDate.getYear();
+                for (int m = 1; m <= 12; m++) {
+                    YearMonth ym = YearMonth.of(year, m);
+                    String key = ym.toString();
+                    String monthName = capitalizeShort(ym.getMonth().getDisplayName(TextStyle.SHORT, esCl));
+                    labels.put(key, monthName);
+                    buckets.put(key, new long[3]);
+                }
+            }
+            default -> {
+                // ALL: ordenar meses presentes cronológicamente
+                filteredOrders.stream()
+                    .map(Order::getCreatedAt)
+                    .filter(Objects::nonNull)
+                    .map(dt -> YearMonth.from(dt.atZoneSameInstant(santiago)))
+                    .distinct()
+                    .sorted()
+                    .forEach(ym -> {
+                        String key = ym.toString();
+                        String monthName = capitalizeShort(ym.getMonth().getDisplayName(TextStyle.SHORT, esCl));
+                        labels.put(key, monthName + " " + String.format("%02d", ym.getYear() % 100));
+                        buckets.put(key, new long[3]);
+                    });
+            }
+        }
+
+        for (Order o : filteredOrders) {
+            if (o.getCreatedAt() == null) continue;
+            ZonedDateTime zdt = o.getCreatedAt().atZoneSameInstant(santiago);
+            String key = switch (period) {
+                case "DAILY" -> String.format("%02d", zdt.getHour());
+                case "WEEKLY", "MONTHLY" -> zdt.toLocalDate().toString();
+                default -> YearMonth.from(zdt).toString();
+            };
+            long[] acc = buckets.get(key);
+            if (acc == null) continue;
+
+            boolean isPaidValid = isPaidValidOrder(o, hasApprovedPayment(o));
+            long amount = o.getTotalClp() != null ? o.getTotalClp().longValue() : 0L;
+            if (isPaidValid) {
+                acc[0] += amount;
+                acc[1] += 1L;
+            } else if (o.getOrderStatus() == OrderStatus.REFUNDED) {
+                acc[2] += amount;
+            }
+        }
+
+        List<TimeSeriesPointDto> points = new ArrayList<>(buckets.size());
+        for (Map.Entry<String, long[]> entry : buckets.entrySet()) {
+            long[] v = entry.getValue();
+            points.add(new TimeSeriesPointDto(
+                entry.getKey(),
+                labels.getOrDefault(entry.getKey(), entry.getKey()),
+                v[0],
+                v[1],
+                v[2]
+            ));
+        }
+        return points;
+    }
+
+    private String capitalizeShort(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String clean = raw.replace(".", "").trim();
+        if (clean.isEmpty()) return "";
+        return Character.toUpperCase(clean.charAt(0)) + clean.substring(1);
     }
 
     @Transactional
@@ -622,6 +973,45 @@ public class AdminDispatchService {
             "ORDER",
             saved.getOrderNumber(),
             "Rendición contra entrega confirmada en caja por " + tx.getAmountClp() + " CLP"
+        );
+        return dtoMapper.toOrderResponse(saved);
+    }
+
+    @Transactional
+    public OrderResponse returnOrder(UUID orderId, ReturnOrderRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        Order order = orderRepository.findDetailedByIdAndTenantId(orderId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado."));
+
+        if (order.getOrderStatus() != OrderStatus.DELIVERED) {
+            throw new BusinessValidationException(
+                "Solo se pueden registrar devoluciones en pedidos que ya fueron entregados."
+            );
+        }
+
+        String cleanReason = inputSanitizer.sanitizePlainText(request.reason());
+        if (cleanReason.isBlank()) {
+            throw new BusinessValidationException("Debes indicar el motivo de la devolución.");
+        }
+
+        order.setOrderStatus(OrderStatus.REFUNDED);
+        order.setReturnReason(cleanReason);
+        order.setReturnedAt(OffsetDateTime.now(clock));
+        order.setRestockedOnReturn(request.restock());
+
+        if (request.restock()) {
+            inventoryService.restockOrderItems(order);
+        }
+
+        Order saved = orderRepository.save(order);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "ORDER_RETURNED",
+            "ORDER",
+            saved.getOrderNumber(),
+            "restock=" + request.restock() + "; reason=" + cleanReason
         );
         return dtoMapper.toOrderResponse(saved);
     }
@@ -1163,6 +1553,9 @@ public class AdminDispatchService {
         if (request.bankTransferInfo() != null) {
             t.setBankTransferInfo(TenantService.sanitizeMultilinePlainText(inputSanitizer, request.bankTransferInfo()));
         }
+        if (request.returnPolicy() != null) {
+            t.setReturnPolicy(TenantService.sanitizeMultilinePlainText(inputSanitizer, request.returnPolicy()));
+        }
 
         return toStoreSettings(tenantRepository.save(t));
     }
@@ -1176,6 +1569,7 @@ public class AdminDispatchService {
             case OUT_FOR_DELIVERY -> 3;
             case DELIVERED -> 4;
             case CANCELLED -> 5;
+            case REFUNDED -> 6;
         };
     }
 
@@ -1195,6 +1589,7 @@ public class AdminDispatchService {
 
     private boolean isOrderLockedForMutation(Order order) {
         if (order.getOrderStatus() == OrderStatus.DELIVERED
+            || order.getOrderStatus() == OrderStatus.REFUNDED
             || order.getDeliveryStatus() == DeliveryStatus.DELIVERED) {
             return true;
         }
@@ -1266,7 +1661,8 @@ public class AdminDispatchService {
             t.getHeroImageUrl(),
             t.getDeliveryDaysLabel(),
             t.getDeliveryDaysOfWeek(),
-            t.getBankTransferInfo()
+            t.getBankTransferInfo(),
+            t.getReturnPolicy()
         );
     }
 

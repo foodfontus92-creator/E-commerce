@@ -94,6 +94,9 @@ public class Tenant {
     @Column(name = "bank_transfer_info", columnDefinition = "TEXT")
     private String bankTransferInfo;
 
+    @Column(name = "return_policy", columnDefinition = "TEXT")
+    private String returnPolicy;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -188,6 +191,9 @@ public class Tenant {
 
     public String getBankTransferInfo() { return bankTransferInfo; }
     public void setBankTransferInfo(String bankTransferInfo) { this.bankTransferInfo = bankTransferInfo; }
+
+    public String getReturnPolicy() { return returnPolicy; }
+    public void setReturnPolicy(String returnPolicy) { this.returnPolicy = returnPolicy; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
 

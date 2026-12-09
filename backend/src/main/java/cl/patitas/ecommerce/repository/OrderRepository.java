@@ -51,6 +51,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         where o.tenantId = :tenantId
           and o.deliveryType = cl.patitas.ecommerce.domain.enums.DeliveryType.DELIVERY
           and o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.CANCELLED
+          and o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.REFUNDED
           and o.scheduledDeliveryDate between :fromDate and :toDate
         order by o.scheduledDeliveryDate asc, o.commune asc, o.createdAt asc
     """)
@@ -69,6 +70,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         select coalesce(sum(o.totalClp), 0)
         from Order o
         where o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.CANCELLED
+          and o.orderStatus <> cl.patitas.ecommerce.domain.enums.OrderStatus.REFUNDED
           and (
             o.orderStatus in (
               cl.patitas.ecommerce.domain.enums.OrderStatus.CONFIRMED,

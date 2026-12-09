@@ -4,9 +4,11 @@ import {
   CheckCircle,
   Lock,
   MessageCircle,
+  RotateCcw,
   Save,
   Truck,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../lib/api';
@@ -45,6 +47,7 @@ interface AdminOrdersPanelProps {
   onApproveTransfer: (orderId: string) => Promise<void>;
   onRejectTransfer: (orderId: string) => Promise<void>;
   onSettleCod: (orderId: string) => Promise<void>;
+  onReturnOrder: (orderId: string, payload: { reason: string; restock: boolean }) => Promise<void>;
   onStatusChange: (orderId: string, orderStatus: OrderStatus) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (msg: string) => void;
@@ -58,7 +61,16 @@ const ORDER_STATUS_RANK: Record<OrderStatus, number> = {
   OUT_FOR_DELIVERY: 3,
   DELIVERED: 4,
   CANCELLED: 5,
+  REFUNDED: 6,
 };
+
+const RETURN_REASONS = [
+  'Producto dañado o defectuoso',
+  'Error en producto enviado',
+  'Cliente desiste / retracto',
+  'Problema de cadena de frío',
+  'Otro motivo',
+] as const;
 
 const ADMIN_SELECT_STATUSES: OrderStatus[] = ['CREATED', 'CONFIRMED', 'CANCELLED'];
 
@@ -69,6 +81,7 @@ export function AdminOrdersPanel({
   onApproveTransfer,
   onRejectTransfer,
   onSettleCod,
+  onReturnOrder,
   onStatusChange,
   onReload,
   onError,
@@ -79,6 +92,11 @@ export function AdminOrdersPanel({
   const [settlingCodId, setSettlingCodId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [orderQuery, setOrderQuery] = useState('');
+  const [returnModalOrder, setReturnModalOrder] = useState<OrderResponse | null>(null);
+  const [returnReasonOption, setReturnReasonOption] = useState<string>(RETURN_REASONS[0]);
+  const [returnCustomReason, setReturnCustomReason] = useState('');
+  const [returnRestock, setReturnRestock] = useState(true);
+  const [returningOrder, setReturningOrder] = useState(false);
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -168,22 +186,35 @@ export function AdminOrdersPanel({
     <div className="space-y-4">
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sage-200 bg-white p-4 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1.5">
-          {(['ALL', 'CREATED', 'CONFIRMED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'] as const).map(
-            (st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
-                  statusFilter === st
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-sage-200 bg-oat text-ink/75 hover:bg-sand'
-                }`}
-              >
-                {st === 'ALL' ? `Todas (${orders.length})` : ORDER_STATUS_LABEL[st]}
-              </button>
-            )
-          )}
+          {(
+            [
+              'ALL',
+              'CREATED',
+              'CONFIRMED',
+              'PREPARING',
+              'OUT_FOR_DELIVERY',
+              'DELIVERED',
+              'REFUNDED',
+              'CANCELLED',
+            ] as const
+          ).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                statusFilter === st
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-sage-200 bg-oat text-ink/75 hover:bg-sand'
+              }`}
+            >
+              {st === 'ALL'
+                ? `Todas (${orders.length})`
+                : st === 'REFUNDED'
+                ? 'Devueltos'
+                : ORDER_STATUS_LABEL[st]}
+            </button>
+          ))}
         </div>
         <input
           type="text"
@@ -211,6 +242,7 @@ export function AdminOrdersPanel({
           order.payment?.status === 'PENDING';
         const isOrderLocked =
           order.orderStatus === 'DELIVERED' ||
+          order.orderStatus === 'REFUNDED' ||
           order.deliveryStatus === 'DELIVERED' ||
           ((order.payment?.paymentMethod === 'CASH_ON_DELIVERY' ||
             order.payment?.paymentMethod === 'POS_ON_DELIVERY') &&
@@ -225,7 +257,8 @@ export function AdminOrdersPanel({
           order.payment?.status === 'APPROVED' ||
           order.orderStatus === 'PREPARING' ||
           order.orderStatus === 'OUT_FOR_DELIVERY' ||
-          order.orderStatus === 'DELIVERED';
+          order.orderStatus === 'DELIVERED' ||
+          order.orderStatus === 'REFUNDED';
         const selectStatusOptions: OrderStatus[] = ADMIN_SELECT_STATUSES.includes(order.orderStatus)
           ? ADMIN_SELECT_STATUSES
           : [order.orderStatus, ...ADMIN_SELECT_STATUSES];
@@ -285,6 +318,13 @@ export function AdminOrdersPanel({
                     Comprobante: {order.payment.transferReceiptUrl}
                   </p>
                 )}
+                {order.orderStatus === 'REFUNDED' && (
+                  <p className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800">
+                    <span>Devolución registrada: {order.returnReason || 'Sin motivo especificado'}</span>
+                    <span>·</span>
+                    <span>{order.restockedOnReturn ? 'Stock reingresado al inventario' : 'Sin reingreso de stock'}</span>
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -339,6 +379,22 @@ export function AdminOrdersPanel({
                   </>
                 )}
 
+                {!isOperator && order.orderStatus === 'DELIVERED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturnModalOrder(order);
+                      setReturnReasonOption(RETURN_REASONS[0]);
+                      setReturnCustomReason('');
+                      setReturnRestock(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Registrar devolución
+                  </button>
+                )}
+
                 {!isOperator && (
                   <select
                     value={order.orderStatus}
@@ -375,7 +431,11 @@ export function AdminOrdersPanel({
               {isOrderLocked && (
                 <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-extrabold text-emerald-800">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
-                  <span>Despacho finalizado (bloqueado): la orden entregada no permite retroceder estados ni editar ruta.</span>
+                  <span>
+                    {order.orderStatus === 'REFUNDED'
+                      ? 'Orden devuelta / reembolsada (bloqueada para cambios de despacho).'
+                      : 'Despacho finalizado (bloqueado): la orden entregada no permite retroceder estados ni editar ruta.'}
+                  </span>
                 </div>
               )}
 
@@ -545,6 +605,112 @@ export function AdminOrdersPanel({
         );
         })
       )}
+
+      {returnModalOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">Registrar devolución</h2>
+                <p className="text-xs text-slate-500">
+                  Pedido {returnModalOrder.orderNumber} · {formatClp(returnModalOrder.totalClp)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReturnModalOrder(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const finalReason =
+                  returnReasonOption === 'Otro motivo'
+                    ? returnCustomReason.trim() || 'Otro motivo'
+                    : returnReasonOption;
+                setReturningOrder(true);
+                try {
+                  await onReturnOrder(returnModalOrder.id, {
+                    reason: finalReason,
+                    restock: returnRestock,
+                  });
+                  setReturnModalOrder(null);
+                } finally {
+                  setReturningOrder(false);
+                }
+              }}
+              className="mt-4 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700">Motivo de la devolución</label>
+                <select
+                  value={returnReasonOption}
+                  onChange={(e) => setReturnReasonOption(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800"
+                >
+                  {RETURN_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {reason}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {returnReasonOption === 'Otro motivo' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">Detalle del motivo</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={500}
+                    placeholder="Describe brevemente el motivo..."
+                    value={returnCustomReason}
+                    onChange={(e) => setReturnCustomReason(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800"
+                  />
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={returnRestock}
+                  onChange={(e) => setReturnRestock(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>Reingresar stock al inventario</span>
+              </label>
+
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                El pedido pasará a estado <strong>Devuelto</strong> y quedará excluido de la Recaudación Confirmada en el panel.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={returningOrder}
+                  onClick={() => setReturnModalOrder(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={returningOrder}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-60"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {returningOrder ? 'Registrando...' : 'Confirmar devolución'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -685,6 +851,15 @@ export function AdminOrdersPage() {
               await loadOrders();
             } catch (err) {
               setError(extractErrorMessage(err, 'No se pudo confirmar la rendición contra entrega.'));
+            }
+          }}
+          onReturnOrder={async (orderId, payload) => {
+            try {
+              await api.post(`/admin/orders/${orderId}/return`, payload);
+              notify('Devolución registrada correctamente.');
+              await loadOrders();
+            } catch (err) {
+              setError(extractErrorMessage(err, 'No se pudo registrar la devolución.'));
             }
           }}
           onStatusChange={async (orderId, orderStatus) => {

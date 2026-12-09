@@ -27,6 +27,13 @@ public final class AdminDtos {
         OrderStatus orderStatus
     ) {}
 
+    public record ReturnOrderRequest(
+        @NotBlank(message = "Debes indicar el motivo de la devolución.")
+        @Size(max = 500, message = "El motivo de la devolución no debe superar 500 caracteres.")
+        String reason,
+        boolean restock
+    ) {}
+
     public record UpdateOrderDeliveryRequest(
         @NotNull(message = "El estado de despacho es obligatorio.")
         DeliveryStatus deliveryStatus,
@@ -86,7 +93,8 @@ public final class AdminDtos {
         String heroImageUrl,
         String deliveryDaysLabel,
         String deliveryDaysOfWeek,
-        String bankTransferInfo
+        String bankTransferInfo,
+        String returnPolicy
     ) {}
 
     public record UpdateStoreSettingsRequest(
@@ -125,7 +133,10 @@ public final class AdminDtos {
         String deliveryDaysOfWeek,
 
         @Size(max = 2000)
-        String bankTransferInfo
+        String bankTransferInfo,
+
+        @Size(max = 2000)
+        String returnPolicy
     ) {}
 
     public record CategoryResponse(
@@ -264,13 +275,63 @@ public final class AdminDtos {
         OffsetDateTime timestamp
     ) {}
 
+    public record PaymentMethodMetricDto(
+        String paymentMethod,
+        long ordersCount,
+        long totalClp
+    ) {}
+
+    public record TimeSeriesPointDto(
+        String key,
+        String label,
+        long revenueClp,
+        long ordersCount,
+        long returnsClp
+    ) {}
+
     public record OrderSummaryResponse(
         long totalOrders,
         Map<String, Long> countByStatus,
         long paidRevenueClp,
         long pendingPaymentCount,
         long inDeliveryCount,
-        long deliveredCount
+        long deliveredCount,
+        String period,
+        LocalDate referenceDate,
+        OffsetDateTime periodStart,
+        OffsetDateTime periodEnd,
+        long totalRevenue,
+        long ordersCount,
+        long averageTicket,
+        long shippingRevenue,
+        long discountsTotal,
+        long returnsTotal,
+        long returnsCount,
+        List<PaymentMethodMetricDto> paymentMethodBreakdown,
+        List<TimeSeriesPointDto> breakdown
+    ) {}
+
+    public record CreateCashClosureRequest(
+        LocalDate closureDate,
+
+        @Size(max = 1000, message = "Las observaciones no deben superar 1000 caracteres.")
+        String notes
+    ) {}
+
+    public record CashClosureResponse(
+        UUID id,
+        LocalDate closureDate,
+        OffsetDateTime periodStart,
+        OffsetDateTime periodEnd,
+        long totalSales,
+        long totalReturns,
+        long netTotal,
+        int ordersCount,
+        String breakdownJson,
+        String notes,
+        UUID closedByUserId,
+        String closedByEmail,
+        OffsetDateTime closedAt
     ) {}
 
     public record ToggleActiveRequest(

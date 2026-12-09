@@ -122,6 +122,9 @@ public class DtoMapper {
             order.getDeliveryToken(),
             order.getDeliveredAt(),
             order.getDeliveryConfirmedBy(),
+            order.getReturnReason(),
+            order.getReturnedAt(),
+            order.isRestockedOnReturn(),
             order.getCreatedAt(),
             itemDtos,
             paymentDto

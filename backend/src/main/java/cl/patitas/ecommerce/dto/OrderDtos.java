@@ -123,6 +123,9 @@ public final class OrderDtos {
         String deliveryToken,
         OffsetDateTime deliveredAt,
         String deliveryConfirmedBy,
+        String returnReason,
+        OffsetDateTime returnedAt,
+        boolean restockedOnReturn,
         OffsetDateTime createdAt,
         List<OrderItemResponse> items,
         PaymentSummaryResponse payment

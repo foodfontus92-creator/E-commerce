@@ -104,7 +104,8 @@ public class TenantService {
             storeProperties.pickupAddress(),
             hasText(tenant.getDeliveryDaysLabel()) ? tenant.getDeliveryDaysLabel() : "Lun / Mié / Vie",
             hasText(tenant.getDeliveryDaysOfWeek()) ? tenant.getDeliveryDaysOfWeek() : "1,3,5",
-            tenant.getBankTransferInfo()
+            tenant.getBankTransferInfo(),
+            tenant.getReturnPolicy()
         );
     }
 
@@ -328,6 +329,9 @@ public class TenantService {
         if (request.bankTransferInfo() != null) {
             tenant.setBankTransferInfo(sanitizeMultilinePlainText(inputSanitizer, request.bankTransferInfo()));
         }
+        if (request.returnPolicy() != null) {
+            tenant.setReturnPolicy(sanitizeMultilinePlainText(inputSanitizer, request.returnPolicy()));
+        }
 
         Tenant saved = tenantRepository.save(tenant);
         return toSummary(
@@ -451,6 +455,7 @@ public class TenantService {
             t.getDeliveryDaysLabel(),
             t.getDeliveryDaysOfWeek(),
             t.getBankTransferInfo(),
+            t.getReturnPolicy(),
             t.getCreatedAt()
         );
     }

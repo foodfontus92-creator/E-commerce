@@ -38,6 +38,7 @@ interface TenantState {
   deliveryDaysLabel: string;
   deliveryDaysOfWeek: string;
   bankTransferInfo: string | null;
+  returnPolicy: string | null;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -81,6 +82,7 @@ export const useTenantStore = create<TenantState>()((set) => {
   deliveryDaysLabel: 'Lun / Mié / Vie',
   deliveryDaysOfWeek: '1,3,5',
   bankTransferInfo: null,
+  returnPolicy: null,
   loading: true,
   loaded: false,
   error: null,
@@ -122,6 +124,7 @@ export const useTenantStore = create<TenantState>()((set) => {
         deliveryDaysLabel: data.deliveryDaysLabel || 'Lun / Mié / Vie',
         deliveryDaysOfWeek: data.deliveryDaysOfWeek || '1,3,5',
         bankTransferInfo: data.bankTransferInfo ?? null,
+        returnPolicy: data.returnPolicy ?? null,
         loading: false,
         loaded: true,
         error: null,

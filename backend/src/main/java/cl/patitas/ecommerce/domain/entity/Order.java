@@ -114,6 +114,15 @@ public class Order {
     @Column(name = "delivery_confirmed_by", length = 120)
     private String deliveryConfirmedBy;
 
+    @Column(name = "return_reason", columnDefinition = "TEXT")
+    private String returnReason;
+
+    @Column(name = "returned_at")
+    private OffsetDateTime returnedAt;
+
+    @Column(name = "restocked_on_return", nullable = false)
+    private boolean restockedOnReturn = false;
+
     @Column(name = "guest_access_token_hash", length = 64)
     private String guestAccessTokenHash;
 
@@ -241,6 +250,15 @@ public class Order {
 
     public String getDeliveryConfirmedBy() { return deliveryConfirmedBy; }
     public void setDeliveryConfirmedBy(String deliveryConfirmedBy) { this.deliveryConfirmedBy = deliveryConfirmedBy; }
+
+    public String getReturnReason() { return returnReason; }
+    public void setReturnReason(String returnReason) { this.returnReason = returnReason; }
+
+    public OffsetDateTime getReturnedAt() { return returnedAt; }
+    public void setReturnedAt(OffsetDateTime returnedAt) { this.returnedAt = returnedAt; }
+
+    public boolean isRestockedOnReturn() { return restockedOnReturn; }
+    public void setRestockedOnReturn(boolean restockedOnReturn) { this.restockedOnReturn = restockedOnReturn; }
 
     public String getGuestAccessTokenHash() { return guestAccessTokenHash; }
     public void setGuestAccessTokenHash(String guestAccessTokenHash) { this.guestAccessTokenHash = guestAccessTokenHash; }

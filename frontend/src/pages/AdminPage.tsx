@@ -3,9 +3,11 @@ import { Link, Navigate } from 'react-router-dom';
 import {
   AlertTriangle,
   BarChart3,
+  Calendar,
   CheckCircle2,
   ClipboardList,
   DollarSign,
+  Download,
   Eye,
   Flame,
   FolderTree,
@@ -15,6 +17,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Settings,
   ShoppingBag,
@@ -22,6 +25,7 @@ import {
   Trash2,
   Truck,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AdminLayout } from '../components/AdminLayout';
@@ -41,14 +45,17 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useTenantStore } from '../store/useTenantStore';
 import { AdminOrdersPanel } from './AdminOrdersPage';
 import type {
+  CashClosureItem,
   CategoryItem,
   CouponItem,
+  DashboardPeriod,
   DispatchRouteResponse,
   FoodType,
   LifeStage,
   OrderResponse,
   OrderStatus,
   OrderSummaryResponse,
+  PaymentMethod,
   PetType,
   Product,
   ProductDeleteResponse,
@@ -81,6 +88,23 @@ const DELIVERY_WEEKDAYS = [
   { code: '7', label: 'Dom' },
 ] as const;
 
+const PERIOD_OPTIONS: Array<{ key: DashboardPeriod; label: string }> = [
+  { key: 'DAILY', label: 'Hoy (Diario)' },
+  { key: 'WEEKLY', label: 'Semanal' },
+  { key: 'MONTHLY', label: 'Mensual' },
+  { key: 'YEARLY', label: 'Anual' },
+  { key: 'ALL', label: 'Histórico' },
+];
+
+function getTodayChileDateString(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const raw = value == null ? '' : String(value);
+  return `"${raw.replace(/"/g, '""')}"`;
+}
+
 interface VariantDraft {
   priceClp: string;
   discountPercent: string;
@@ -98,6 +122,13 @@ export function AdminPage() {
   const [routes, setRoutes] = useState<DispatchRouteResponse | null>(null);
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [orderSummary, setOrderSummary] = useState<OrderSummaryResponse | null>(null);
+  const [dailyClosureSummary, setDailyClosureSummary] = useState<OrderSummaryResponse | null>(null);
+  const [cashClosures, setCashClosures] = useState<CashClosureItem[]>([]);
+  const [summaryPeriod, setSummaryPeriod] = useState<DashboardPeriod>('DAILY');
+  const [summaryDate, setSummaryDate] = useState<string>(() => getTodayChileDateString());
+  const [loadingSummary, setLoadingSummary] = useState<boolean>(false);
+  const [closureNotes, setClosureNotes] = useState<string>('');
+  const [creatingClosure, setCreatingClosure] = useState<boolean>(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
@@ -159,8 +190,47 @@ export function AdminPage() {
     deliveryDaysLabel: 'Lun / Mié / Vie',
     deliveryDaysOfWeek: '1,3,5',
     bankTransferInfo: '',
+    returnPolicy: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadDashboardAnalytics = useCallback(
+    async (period: DashboardPeriod, date: string) => {
+      if (isOperator) return;
+      setLoadingSummary(true);
+      try {
+        if (period === 'DAILY') {
+          const [sumRes, closuresRes] = await Promise.all([
+            api.get<OrderSummaryResponse>('/admin/dashboard/summary', {
+              params: { period, date },
+            }),
+            api.get<CashClosureItem[]>('/admin/cash-closures'),
+          ]);
+          setOrderSummary(sumRes.data);
+          setDailyClosureSummary(sumRes.data);
+          setCashClosures(closuresRes.data);
+        } else {
+          const [sumRes, dailyRes, closuresRes] = await Promise.all([
+            api.get<OrderSummaryResponse>('/admin/dashboard/summary', {
+              params: { period, date },
+            }),
+            api.get<OrderSummaryResponse>('/admin/dashboard/summary', {
+              params: { period: 'DAILY', date },
+            }),
+            api.get<CashClosureItem[]>('/admin/cash-closures'),
+          ]);
+          setOrderSummary(sumRes.data);
+          setDailyClosureSummary(dailyRes.data);
+          setCashClosures(closuresRes.data);
+        }
+      } catch (err) {
+        setError(extractErrorMessage(err, 'No se pudieron actualizar las métricas del período.'));
+      } finally {
+        setLoadingSummary(false);
+      }
+    },
+    [isOperator]
+  );
 
   const loadAll = useCallback(async () => {
     setLoadingData(true);
@@ -181,7 +251,6 @@ export function AdminPage() {
       const [
         routesRes,
         ordersRes,
-        summaryRes,
         prodRes,
         catRes,
         couponRes,
@@ -191,7 +260,6 @@ export function AdminPage() {
       ] = await Promise.all([
         api.get<DispatchRouteResponse>('/admin/dispatch-routes'),
         api.get<OrderResponse[]>('/admin/orders'),
-        api.get<OrderSummaryResponse>('/admin/orders/summary'),
         api.get<Product[]>('/admin/products'),
         api.get<CategoryItem[]>('/admin/categories'),
         api.get<CouponItem[]>('/admin/coupons'),
@@ -201,7 +269,6 @@ export function AdminPage() {
       ]);
       setRoutes(routesRes.data);
       setOrders(ordersRes.data);
-      setOrderSummary(summaryRes.data);
       setProducts(prodRes.data);
       setCategories(catRes.data);
       setCoupons(couponRes.data);
@@ -238,6 +305,7 @@ export function AdminPage() {
         deliveryDaysLabel: st.deliveryDaysLabel ?? 'Lun / Mié / Vie',
         deliveryDaysOfWeek: st.deliveryDaysOfWeek ?? '1,3,5',
         bankTransferInfo: st.bankTransferInfo ?? '',
+        returnPolicy: st.returnPolicy ?? '',
       });
 
       setError(null);
@@ -268,11 +336,22 @@ export function AdminPage() {
     }
   }, [initialized, user?.role, allowClientAdmin, loadAll]);
 
+  useEffect(() => {
+    if (initialized && user?.role === 'ROLE_ADMIN' && allowClientAdmin) {
+      void loadDashboardAnalytics(summaryPeriod, summaryDate);
+    }
+  }, [initialized, user?.role, allowClientAdmin, summaryPeriod, summaryDate, loadDashboardAnalytics]);
+
   const metrics = useMemo(() => {
-    const validOrders = orders.filter((o) => o.orderStatus !== 'CANCELLED');
+    const validOrders = orders.filter(
+      (o) => o.orderStatus !== 'CANCELLED' && o.orderStatus !== 'REFUNDED'
+    );
     const revenueClp = validOrders.reduce((acc, o) => acc + o.totalClp, 0);
     const pendingDispatch = orders.filter(
-      (o) => o.orderStatus !== 'CANCELLED' && o.deliveryStatus !== 'DELIVERED'
+      (o) =>
+        o.orderStatus !== 'CANCELLED' &&
+        o.orderStatus !== 'REFUNDED' &&
+        o.deliveryStatus !== 'DELIVERED'
     ).length;
 
     const allVariants = products.flatMap((p) => p.variants);
@@ -343,11 +422,15 @@ export function AdminPage() {
     window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 3500);
   };
 
+  const refreshAllWithAnalytics = async () => {
+    await Promise.all([loadAll(), loadDashboardAnalytics(summaryPeriod, summaryDate)]);
+  };
+
   const handleApproveTransfer = async (orderId: string) => {
     try {
       await api.post(`/admin/orders/${orderId}/approve-transfer`);
       notify('Transferencia aprobada y stock descontado.');
-      await loadAll();
+      await refreshAllWithAnalytics();
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -357,7 +440,7 @@ export function AdminPage() {
     try {
       await api.post(`/admin/orders/${orderId}/reject-transfer`);
       notify('Transferencia rechazada y orden anulada.');
-      await loadAll();
+      await refreshAllWithAnalytics();
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -367,17 +450,108 @@ export function AdminPage() {
     try {
       await api.post(`/admin/orders/${orderId}/settle-cod`);
       notify('Rendición de dinero contra entrega confirmada en caja.');
-      await loadAll();
+      await refreshAllWithAnalytics();
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudo confirmar la rendición contra entrega.'));
     }
+  };
+
+  const handleReturnOrder = async (
+    orderId: string,
+    payload: { reason: string; restock: boolean }
+  ) => {
+    try {
+      await api.post(`/admin/orders/${orderId}/return`, payload);
+      notify('Devolución registrada correctamente.');
+      await refreshAllWithAnalytics();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo registrar la devolución.'));
+    }
+  };
+
+  const handleCreateCashClosure = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setCreatingClosure(true);
+    try {
+      await api.post<CashClosureItem>('/admin/cash-closures', {
+        closureDate: summaryDate,
+        notes: closureNotes.trim() || undefined,
+      });
+      setClosureNotes('');
+      notify(`Cierre de caja del ${summaryDate} registrado correctamente.`);
+      await loadDashboardAnalytics(summaryPeriod, summaryDate);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo registrar el cierre de caja.'));
+    } finally {
+      setCreatingClosure(false);
+    }
+  };
+
+  const handleExportCashClosuresCsv = () => {
+    const headers = [
+      'Fecha',
+      'Pedidos Pagados',
+      'Ventas Brutas CLP',
+      'Devoluciones CLP',
+      'Neto a Conciliar CLP',
+      'Cerrado Por',
+      'Fecha Registro',
+      'Observaciones',
+    ];
+    const rows: string[][] = [];
+
+    if (dailyClosureSummary) {
+      const dailyNet = dailyClosureSummary.totalRevenue;
+      const dailyReturns = dailyClosureSummary.returnsTotal;
+      const dailyGross = dailyNet + dailyReturns;
+      rows.push([
+        summaryDate,
+        String(dailyClosureSummary.ordersCount),
+        String(dailyGross),
+        String(dailyReturns),
+        String(dailyNet),
+        'Resumen en vivo',
+        new Date().toISOString(),
+        closureNotes.trim() || 'Previsualización diaria',
+      ]);
+    }
+
+    for (const c of cashClosures) {
+      rows.push([
+        c.closureDate,
+        String(c.ordersCount),
+        String(c.totalSales),
+        String(c.totalReturns),
+        String(c.netTotal),
+        c.closedByEmail ?? '',
+        c.closedAt,
+        c.notes ?? '',
+      ]);
+    }
+
+    const csv =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((line) => line.map((cell) => escapeCsvCell(cell)).join(','))
+        .join('\r\n');
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `cierres-caja-${summaryDate}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleStatusChange = async (orderId: string, orderStatus: OrderStatus) => {
     try {
       await api.patch(`/admin/orders/${orderId}/status`, { orderStatus });
       notify('Estado de orden actualizado.');
-      await loadAll();
+      await refreshAllWithAnalytics();
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -580,6 +754,7 @@ export function AdminPage() {
       deliveryDaysLabel: settingsForm.deliveryDaysLabel?.trim(),
       deliveryDaysOfWeek: settingsForm.deliveryDaysOfWeek?.trim(),
       bankTransferInfo: settingsForm.bankTransferInfo ?? '',
+      returnPolicy: settingsForm.returnPolicy ?? '',
     };
     if (settingsForm.primaryColor && HEX_COLOR_REGEX.test(settingsForm.primaryColor.trim())) {
       payload.primaryColor = settingsForm.primaryColor.trim();
@@ -670,28 +845,67 @@ export function AdminPage() {
           {/* TAB 1: RESUMEN */}
           {tab === 'overview' && (
             <div className="mt-6 space-y-6">
+              {/* Barra de filtros por período y fecha */}
+              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PERIOD_OPTIONS.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => setSummaryPeriod(p.key)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                        summaryPeriod === p.key
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                    <span>Fecha ref.:</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={summaryDate}
+                    onChange={(e) => {
+                      if (e.target.value) setSummaryDate(e.target.value);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-emerald-500 focus:outline-none"
+                  />
+                  {loadingSummary && (
+                    <span className="text-[11px] font-semibold text-slate-400">Actualizando...</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Tarjetas KPI del período */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Recaudación Confirmada</span>
+                    <span>Recaudación Neta</span>
                     <DollarSign className="h-4 w-4 text-emerald-600" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">
-                    {formatClp(orderSummary?.paidRevenueClp ?? metrics.revenueClp)}
+                    {formatClp(orderSummary?.totalRevenue ?? metrics.revenueClp)}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    {orderSummary?.totalOrders ?? metrics.totalOrders} pedidos totales ·{' '}
+                    {orderSummary?.ordersCount ?? 0} pedidos pagados ·{' '}
                     {orderSummary?.deliveredCount ?? 0} entregados
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Por Despachar / En Ruta</span>
+                    <span>Ticket Promedio</span>
                     <ShoppingBag className="h-4 w-4 text-sky-600" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">
-                    {metrics.pendingDispatch}
+                    {formatClp(orderSummary?.averageTicket ?? 0)}
                   </p>
                   <button
                     type="button"
@@ -704,34 +918,337 @@ export function AdminPage() {
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Catálogo & Ofertas</span>
-                    <Package className="h-4 w-4 text-indigo-600" />
+                    <span>Despacho & Descuentos</span>
+                    <Truck className="h-4 w-4 text-indigo-600" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">
-                    {metrics.totalProducts}
+                    {formatClp(orderSummary?.shippingRevenue ?? 0)}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    {metrics.totalVariants} formatos · {metrics.activeOffersCount} ofertas/packs
+                    Descuentos / Suscrip.: {formatClp(orderSummary?.discountsTotal ?? 0)}
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Alertas Stock Bajo (≤ 5)</span>
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    <span>Devoluciones</span>
+                    <RotateCcw className="h-4 w-4 text-rose-500" />
                   </div>
-                  <p className="mt-3 text-3xl font-extrabold text-amber-600">
-                    {metrics.lowStockCount}
+                  <p className="mt-3 text-3xl font-extrabold text-rose-600">
+                    {formatClp(orderSummary?.returnsTotal ?? 0)}
                   </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {orderSummary?.returnsCount ?? 0} pedidos devueltos en el período
+                  </p>
+                </div>
+              </div>
+
+              {/* Indicadores Operativos Rápidos */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Por Despachar / En Ruta</p>
+                    <p className="text-xl font-extrabold text-slate-900">{metrics.pendingDispatch}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('orders')}
+                    className="text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    Ver pedidos →
+                  </button>
+                </div>
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Catálogo & Ofertas</p>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {metrics.totalProducts} prod · {metrics.totalVariants} fmt
+                    </p>
+                  </div>
+                  <Package className="h-5 w-5 text-indigo-500" />
+                </div>
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Alertas Stock Bajo (≤ 5)</p>
+                    <p className="text-xl font-extrabold text-amber-600">{metrics.lowStockCount}</p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setTab('catalog')}
-                    className="mt-1 text-[11px] font-bold text-slate-600 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 hover:underline"
                   >
-                    Revisar inventario →
+                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    Revisar →
                   </button>
                 </div>
               </div>
+
+              {/* Desglose por Medio de Pago y Evolución del Período */}
+              <div className="grid gap-6 lg:grid-cols-12">
+                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-extrabold text-slate-900">Desglose por Medio de Pago</h2>
+                    <Wallet className="h-4 w-4 text-slate-400" />
+                  </div>
+                  {!orderSummary || orderSummary.paymentMethodBreakdown.length === 0 ? (
+                    <p className="mt-4 text-xs text-slate-500">
+                      No hay pagos válidos registrados en el período seleccionado.
+                    </p>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {orderSummary.paymentMethodBreakdown.map((pm) => {
+                        const pct =
+                          orderSummary.totalRevenue > 0
+                            ? Math.round((pm.totalClp / orderSummary.totalRevenue) * 100)
+                            : 0;
+                        const label =
+                          PAYMENT_METHOD_LABEL[pm.paymentMethod as PaymentMethod] ?? pm.paymentMethod;
+                        return (
+                          <div key={pm.paymentMethod} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-slate-800">{label}</span>
+                              <span className="font-extrabold text-slate-900">
+                                {formatClp(pm.totalClp)}{' '}
+                                <span className="font-medium text-slate-400">
+                                  ({pm.ordersCount} · {pct}%)
+                                </span>
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className="h-full rounded-full bg-emerald-500 transition-all"
+                                style={{ width: `${Math.max(pct, 3)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-extrabold text-slate-900">Evolución del Período</h2>
+                    <BarChart3 className="h-4 w-4 text-slate-400" />
+                  </div>
+                  {!orderSummary || orderSummary.breakdown.length === 0 ? (
+                    <p className="mt-4 text-xs text-slate-500">
+                      Sin movimientos para graficar en el período seleccionado.
+                    </p>
+                  ) : (
+                    (() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...orderSummary.breakdown.map((b) => Math.max(b.revenueClp, b.returnsClp))
+                      );
+                      return (
+                        <div className="mt-4 overflow-x-auto pb-2">
+                          <div
+                            className="flex h-44 items-end gap-1.5"
+                            style={{ minWidth: `${Math.max(orderSummary.breakdown.length * 26, 360)}px` }}
+                          >
+                            {orderSummary.breakdown.map((pt) => {
+                              const barPct =
+                                pt.revenueClp > 0 ? Math.max(6, Math.round((pt.revenueClp / maxVal) * 100)) : 0;
+                              return (
+                                <div
+                                  key={pt.key}
+                                  title={`${pt.label}: ${formatClp(pt.revenueClp)} (${pt.ordersCount} pedidos${
+                                    pt.returnsClp > 0 ? `, Dev: ${formatClp(pt.returnsClp)}` : ''
+                                  })`}
+                                  className="flex flex-1 flex-col items-center justify-end gap-1"
+                                >
+                                  <div className="flex h-32 w-full items-end justify-center rounded-t-md bg-slate-50 px-0.5">
+                                    {barPct > 0 && (
+                                      <div
+                                        className="w-full max-w-[20px] rounded-t-md bg-emerald-500 transition-all hover:bg-emerald-600"
+                                        style={{ height: `${barPct}%` }}
+                                      />
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] font-semibold text-slate-500">
+                                    {pt.label}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              </div>
+
+              {/* Cierre de Caja Diario */}
+              {(() => {
+                const dailyNet = dailyClosureSummary?.totalRevenue ?? 0;
+                const dailyReturns = dailyClosureSummary?.returnsTotal ?? 0;
+                const dailyGross = dailyNet + dailyReturns;
+                const existingClosure = cashClosures.find((c) => c.closureDate === summaryDate);
+                return (
+                  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-extrabold text-slate-900">
+                            Cierre de Caja Diario ({summaryDate})
+                          </h2>
+                          {existingClosure ? (
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                              Caja Cerrada
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
+                              Pendiente de Cierre
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Resumen contable del día seleccionado para cuadratura bancaria y Transbank.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleExportCashClosuresCsv}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Exportar CSV
+                      </button>
+                    </div>
+
+                    <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Ventas Brutas del Día
+                        </span>
+                        <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                          {formatClp(dailyGross)}
+                        </p>
+                        <span className="text-[11px] text-slate-500">
+                          {dailyClosureSummary?.ordersCount ?? 0} pedidos pagados
+                        </span>
+                      </div>
+
+                      <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                          Devoluciones (REFUNDED)
+                        </span>
+                        <p className="mt-1 text-2xl font-extrabold text-rose-700">
+                          - {formatClp(dailyReturns)}
+                        </p>
+                        <span className="text-[11px] text-rose-600">
+                          {dailyClosureSummary?.returnsCount ?? 0} devoluciones registradas
+                        </span>
+                      </div>
+
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                          Neto a Conciliar (Banco / Webpay)
+                        </span>
+                        <p className="mt-1 text-2xl font-extrabold text-emerald-900">
+                          {formatClp(dailyNet)}
+                        </p>
+                        <span className="text-[11px] text-emerald-700">
+                          Incluye envíos: {formatClp(dailyClosureSummary?.shippingRevenue ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {dailyClosureSummary && dailyClosureSummary.paymentMethodBreakdown.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {dailyClosureSummary.paymentMethodBreakdown.map((pm) => (
+                          <span
+                            key={pm.paymentMethod}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700"
+                          >
+                            {PAYMENT_METHOD_LABEL[pm.paymentMethod as PaymentMethod] ?? pm.paymentMethod}:{' '}
+                            {formatClp(pm.totalClp)} ({pm.ordersCount})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleCreateCashClosure} className="mt-4 flex flex-col gap-3 sm:flex-row">
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        disabled={Boolean(existingClosure) || creatingClosure}
+                        placeholder={
+                          existingClosure
+                            ? `El día ${summaryDate} ya fue cerrado por ${existingClosure.closedByEmail ?? 'admin'}.`
+                            : 'Observaciones opcionales (ej. Cuadratura Transbank y transferencias OK)'
+                        }
+                        value={closureNotes}
+                        onChange={(e) => setClosureNotes(e.target.value)}
+                        className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-800 disabled:opacity-60"
+                      />
+                      <button
+                        type="submit"
+                        disabled={Boolean(existingClosure) || creatingClosure}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-extrabold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {creatingClosure
+                          ? 'Registrando...'
+                          : existingClosure
+                          ? 'Fecha ya cerrada'
+                          : 'Registrar Cierre de Caja'}
+                      </button>
+                    </form>
+
+                    {/* Historial de Cierres */}
+                    <div className="mt-6">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        Historial de Cierres Anteriores ({cashClosures.length})
+                      </h3>
+                      {cashClosures.length === 0 ? (
+                        <p className="mt-2 text-xs text-slate-500">
+                          Aún no hay cierres de caja registrados.
+                        </p>
+                      ) : (
+                        <div className="mt-2 overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                                <th className="py-2 pr-3">Fecha</th>
+                                <th className="py-2 pr-3">Pedidos</th>
+                                <th className="py-2 pr-3">Ventas Brutas</th>
+                                <th className="py-2 pr-3">Devoluciones</th>
+                                <th className="py-2 pr-3">Neto</th>
+                                <th className="py-2 pr-3">Cerrado por</th>
+                                <th className="py-2">Observaciones</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {cashClosures.map((c) => (
+                                <tr key={c.id} className="text-slate-700">
+                                  <td className="py-2.5 pr-3 font-extrabold text-slate-900 whitespace-nowrap">
+                                    {c.closureDate}
+                                  </td>
+                                  <td className="py-2.5 pr-3">{c.ordersCount}</td>
+                                  <td className="py-2.5 pr-3 whitespace-nowrap">{formatClp(c.totalSales)}</td>
+                                  <td className="py-2.5 pr-3 text-rose-600 whitespace-nowrap">
+                                    {c.totalReturns > 0 ? `- ${formatClp(c.totalReturns)}` : formatClp(0)}
+                                  </td>
+                                  <td className="py-2.5 pr-3 font-extrabold text-emerald-700 whitespace-nowrap">
+                                    {formatClp(c.netTotal)}
+                                  </td>
+                                  <td className="py-2.5 pr-3 text-slate-500">{c.closedByEmail ?? '—'}</td>
+                                  <td className="py-2.5 text-slate-500">{c.notes || '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="flex items-center justify-between">
@@ -805,8 +1322,9 @@ export function AdminPage() {
                 onApproveTransfer={handleApproveTransfer}
                 onRejectTransfer={handleRejectTransfer}
                 onSettleCod={handleSettleCod}
+                onReturnOrder={handleReturnOrder}
                 onStatusChange={handleStatusChange}
-                onReload={loadAll}
+                onReload={refreshAllWithAnalytics}
                 onError={(msg) => setError(msg)}
                 onNotify={notify}
               />
@@ -1656,6 +2174,25 @@ export function AdminPage() {
                       }))
                     }
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Política de Cambios y Devoluciones
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    placeholder="Ej: 10 días para cambios o devoluciones en productos sellados con boleta. Alimentos congelados/BARF sin devolución tras entrega conforme."
+                    value={settingsForm.returnPolicy ?? ''}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        returnPolicy: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                   />
                 </div>
               </div>

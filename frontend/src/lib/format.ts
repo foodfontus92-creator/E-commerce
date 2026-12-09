@@ -87,6 +87,7 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   OUT_FOR_DELIVERY: 'En ruta',
   DELIVERED: 'Entregado',
   CANCELLED: 'Anulado',
+  REFUNDED: 'Devuelto',
 };
 
 export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
@@ -176,7 +177,10 @@ export function buildDriverRouteWhatsappUrl(order: OrderResponse): string {
     lines.push(`*Confirmar entrega y cobro aquí:* ${baseOrigin}/reparto/${order.deliveryToken}`);
   }
 
-  const cleanDriverPhone = (order.driverPhone ?? '').replace(/\D/g, '');
+  let cleanDriverPhone = (order.driverPhone ?? '').replace(/\D/g, '');
+  if (cleanDriverPhone.length === 9) {
+    cleanDriverPhone = `56${cleanDriverPhone}`;
+  }
   const prefix = cleanDriverPhone.length >= 8 ? `https://wa.me/${cleanDriverPhone}` : 'https://wa.me/';
   return `${prefix}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

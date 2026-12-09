@@ -11,7 +11,8 @@ export type OrderStatus =
   | 'PREPARING'
   | 'OUT_FOR_DELIVERY'
   | 'DELIVERED'
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'REFUNDED';
 
 export type DeliveryStatus =
   | 'PENDING'
@@ -143,6 +144,9 @@ export interface OrderResponse {
   deliveryToken: string | null;
   deliveredAt: string | null;
   deliveryConfirmedBy: string | null;
+  returnReason?: string | null;
+  returnedAt?: string | null;
+  restockedOnReturn?: boolean;
   createdAt: string;
   items: OrderItemResponse[];
   payment: PaymentSummaryResponse | null;
@@ -310,6 +314,7 @@ export interface StorefrontConfig {
   deliveryDaysLabel: string;
   deliveryDaysOfWeek: string;
   bankTransferInfo: string | null;
+  returnPolicy?: string | null;
 }
 
 export interface PlatformDemoTenant {
@@ -348,6 +353,7 @@ export interface TenantSummary {
   deliveryDaysLabel?: string | null;
   deliveryDaysOfWeek?: string | null;
   bankTransferInfo?: string | null;
+  returnPolicy?: string | null;
   createdAt: string;
 }
 
@@ -412,6 +418,7 @@ export interface UpdateTenantPayload {
   deliveryDaysLabel?: string;
   deliveryDaysOfWeek?: string;
   bankTransferInfo?: string;
+  returnPolicy?: string;
 }
 
 export interface UpdateTenantStatusPayload {
@@ -474,6 +481,7 @@ export interface StoreSettings {
   deliveryDaysLabel: string | null;
   deliveryDaysOfWeek: string | null;
   bankTransferInfo: string | null;
+  returnPolicy?: string | null;
 }
 
 export interface UpdateStoreSettingsPayload {
@@ -489,6 +497,7 @@ export interface UpdateStoreSettingsPayload {
   deliveryDaysLabel?: string;
   deliveryDaysOfWeek?: string;
   bankTransferInfo?: string;
+  returnPolicy?: string;
 }
 
 export interface CategoryItem {
@@ -597,6 +606,22 @@ export interface CartValidationResponse {
   items: ValidatedCartLine[];
 }
 
+export type DashboardPeriod = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'ALL';
+
+export interface PaymentMethodMetric {
+  paymentMethod: string;
+  ordersCount: number;
+  totalClp: number;
+}
+
+export interface TimeSeriesPoint {
+  key: string;
+  label: string;
+  revenueClp: number;
+  ordersCount: number;
+  returnsClp: number;
+}
+
 export interface OrderSummaryResponse {
   totalOrders: number;
   countByStatus: Record<string, number>;
@@ -604,6 +629,40 @@ export interface OrderSummaryResponse {
   pendingPaymentCount: number;
   inDeliveryCount: number;
   deliveredCount: number;
+  period: DashboardPeriod;
+  referenceDate: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  totalRevenue: number;
+  ordersCount: number;
+  averageTicket: number;
+  shippingRevenue: number;
+  discountsTotal: number;
+  returnsTotal: number;
+  returnsCount: number;
+  paymentMethodBreakdown: PaymentMethodMetric[];
+  breakdown: TimeSeriesPoint[];
+}
+
+export interface CashClosureItem {
+  id: string;
+  closureDate: string;
+  periodStart: string;
+  periodEnd: string;
+  totalSales: number;
+  totalReturns: number;
+  netTotal: number;
+  ordersCount: number;
+  breakdownJson: string;
+  notes: string | null;
+  closedByUserId: string | null;
+  closedByEmail: string | null;
+  closedAt: string;
+}
+
+export interface CreateCashClosurePayload {
+  closureDate: string;
+  notes?: string;
 }
 
 export interface DriverDeliveryInfo {

@@ -36,7 +36,8 @@ public final class TenantDtos {
         String pickupAddress,
         String deliveryDaysLabel,
         String deliveryDaysOfWeek,
-        String bankTransferInfo
+        String bankTransferInfo,
+        String returnPolicy
     ) {}
 
     public record PlatformDemoTenantResponse(
@@ -75,6 +76,7 @@ public final class TenantDtos {
         String deliveryDaysLabel,
         String deliveryDaysOfWeek,
         String bankTransferInfo,
+        String returnPolicy,
         OffsetDateTime createdAt
     ) {}
 
@@ -231,7 +233,10 @@ public final class TenantDtos {
         String deliveryDaysOfWeek,
 
         @Size(max = 2000)
-        String bankTransferInfo
+        String bankTransferInfo,
+
+        @Size(max = 2000)
+        String returnPolicy
     ) {}
 
     public record UpdateTenantStatusRequest(

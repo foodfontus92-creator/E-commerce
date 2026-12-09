@@ -89,10 +89,29 @@ public class AdminController {
         return ResponseEntity.ok(adminDispatchService.listAllOrders());
     }
 
-    @GetMapping("/orders/summary")
+    @GetMapping({"/orders/summary", "/dashboard/summary"})
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<OrderSummaryResponse> getOrdersSummary() {
-        return ResponseEntity.ok(adminDispatchService.getOrdersSummary());
+    public ResponseEntity<OrderSummaryResponse> getOrdersSummary(
+        @RequestParam(defaultValue = "ALL") String period,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
+    ) {
+        return ResponseEntity.ok(adminDispatchService.getOrdersSummary(period, date));
+    }
+
+    @PostMapping("/cash-closures")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CashClosureResponse> createCashClosure(
+        @Valid @RequestBody(required = false) CreateCashClosureRequest request,
+        @AuthenticationPrincipal SecurityUser principal
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(adminDispatchService.createCashClosure(request, principal));
+    }
+
+    @GetMapping("/cash-closures")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CashClosureResponse>> listCashClosures() {
+        return ResponseEntity.ok(adminDispatchService.listCashClosures());
     }
 
     @PatchMapping("/orders/{id}/status")
@@ -129,6 +148,15 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<OrderResponse> settleCodPayment(@PathVariable UUID orderId) {
         return ResponseEntity.ok(adminDispatchService.settleCodPayment(orderId));
+    }
+
+    @PostMapping("/orders/{id}/return")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<OrderResponse> returnOrder(
+        @PathVariable UUID id,
+        @Valid @RequestBody ReturnOrderRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.returnOrder(id, request));
     }
 
     @GetMapping("/dispatch-routes")

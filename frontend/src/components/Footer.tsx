@@ -10,6 +10,7 @@ export function Footer() {
   const logoUrl = useTenantStore((s) => s.logoUrl);
   const primaryColor = useTenantStore((s) => s.primaryColor);
   const whatsappNumber = useTenantStore((s) => s.whatsappNumber);
+  const returnPolicy = useTenantStore((s) => s.returnPolicy);
   const cleanPhone = normalizeWhatsappDigits(whatsappNumber, STORE_WHATSAPP);
   const brandBgStyle = { backgroundColor: primaryColor || 'var(--color-primary)' };
 
@@ -71,6 +72,11 @@ export function Footer() {
               Cambios y Devoluciones
             </Link>
           </div>
+          {returnPolicy?.trim() && (
+            <p className="rounded-xl border border-sage-200/80 bg-white/70 px-3 py-2 text-xs leading-relaxed text-ink/75 whitespace-pre-line">
+              {returnPolicy.trim()}
+            </p>
+          )}
         </div>
 
         <div className="space-y-3 text-sm text-ink/80">

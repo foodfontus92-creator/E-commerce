@@ -64,6 +64,8 @@ class SecurityHardeningIntegrationTest {
     @Autowired
     private ProductRepository productRepository;
     @Autowired
+    private ProductVariantRepository productVariantRepository;
+    @Autowired
     private OrderRepository orderRepository;
     @Autowired
     private SubscriptionRepository subscriptionRepository;
@@ -83,6 +85,8 @@ class SecurityHardeningIntegrationTest {
     private AuditLogRepository auditLogRepository;
     @Autowired
     private StoreDriverRepository storeDriverRepository;
+    @Autowired
+    private CashClosureRepository cashClosureRepository;
 
     private Long patitasTenantId;
     private User customerA;
@@ -97,6 +101,7 @@ class SecurityHardeningIntegrationTest {
         rateLimitingFilter.clearBuckets();
         tokenBlacklistService.clear();
         auditLogRepository.deleteAll();
+        cashClosureRepository.deleteAll();
         storeDriverRepository.deleteAll();
         couponRepository.deleteAll();
         subscriptionRepository.deleteAll();
@@ -1233,5 +1238,214 @@ class SecurityHardeningIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.slots[0].date").value("2026-05-05"))
             .andExpect(jsonPath("$.slots[1].date").value("2026-05-07"));
+    }
+
+    @Test
+    void processesOrderReturnWithOptionalRestockExcludesFromRevenueAndSavesReturnPolicy() throws Exception {
+        saveUser("Operador Ret", "opret@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
+        Cookie[] customerCookies = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+        Cookie[] operatorCookies = loginCookies("opret@test.cl", "OperatorStrong2026!");
+
+        int initialStock = productVariantRepository.findById(variantId).orElseThrow().getStock();
+
+        MvcResult created = mockMvc.perform(post("/api/v1/orders")
+                .cookie(customerCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerName": "Cliente Retorno",
+                      "customerEmail": "a@test.cl",
+                      "customerWhatsapp": "+56911112222",
+                      "deliveryType": "STORE_PICKUP",
+                      "scheduledDeliveryDate": "2026-05-06",
+                      "paymentMethod": "CASH_ON_DELIVERY",
+                      "items": [{ "variantId": "%s", "quantity": 2, "isSubscription": false }]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        JsonNode createdNode = objectMapper.readTree(created.getResponse().getContentAsString());
+        String orderId = createdNode.get("id").asText();
+        assertThat(productVariantRepository.findById(variantId).orElseThrow().getStock())
+            .isEqualTo(initialStock - 2);
+
+        // Orden en CREATED no puede devolverse (400 Bad Request)
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/return")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Producto dañado\",\"restock\":true}"))
+            .andExpect(status().isBadRequest());
+
+        // Llevar retiro en tienda a DELIVERED
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"DELIVERED\"}"))
+            .andExpect(status().isOk());
+
+        // Verificar que antes de devolver suma en paidRevenueClp
+        mockMvc.perform(get("/api/v1/admin/orders/summary").cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paidRevenueClp").value(160000));
+
+        // Operador bloqueado para registrar devoluciones (403)
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/return")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Cliente desiste\",\"restock\":true}"))
+            .andExpect(status().isForbidden());
+
+        // Admin registra devolución con reingreso de stock -> REFUNDED + stock restaurado + audit
+        mockMvc.perform(post("/api/v1/admin/orders/" + orderId + "/return")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Producto dañado o defectuoso\",\"restock\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.orderStatus").value("REFUNDED"))
+            .andExpect(jsonPath("$.returnReason").value("Producto dañado o defectuoso"))
+            .andExpect(jsonPath("$.restockedOnReturn").value(true));
+
+        assertThat(productVariantRepository.findById(variantId).orElseThrow().getStock())
+            .isEqualTo(initialStock);
+
+        // Excluido de paidRevenueClp tras devolución
+        mockMvc.perform(get("/api/v1/admin/orders/summary").cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paidRevenueClp").value(0));
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("ORDER_RETURNED"))
+            .isNotEmpty();
+
+        // Guardar y exponer returnPolicy del tenant
+        mockMvc.perform(put("/api/v1/admin/tenant/settings")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"returnPolicy\":\"Cambios y devoluciones dentro de 10 días con boleta.\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnPolicy").value("Cambios y devoluciones dentro de 10 días con boleta."));
+
+        mockMvc.perform(get("/api/v1/public/tenant"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnPolicy").value("Cambios y devoluciones dentro de 10 días con boleta."));
+    }
+
+    @Test
+    void computesPeriodDashboardMetricsAndEnforcesUniqueDailyCashClosures() throws Exception {
+        saveUser("Operador Caja", "opcaja@test.cl", "OperatorStrong2026!", Role.ROLE_OPERATOR);
+        Cookie[] customerCookies = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+        Cookie[] operatorCookies = loginCookies("opcaja@test.cl", "OperatorStrong2026!");
+
+        // Orden 1: suscripción (80.000 - 15% = 68.000), retiro en tienda -> net = 68.000, ahorro = 12.000
+        MvcResult r1 = mockMvc.perform(post("/api/v1/orders")
+                .cookie(customerCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerName": "Cliente Uno",
+                      "customerEmail": "a@test.cl",
+                      "customerWhatsapp": "+56911112222",
+                      "deliveryType": "STORE_PICKUP",
+                      "scheduledDeliveryDate": "2026-05-06",
+                      "paymentMethod": "CASH_ON_DELIVERY",
+                      "items": [{ "variantId": "%s", "quantity": 1, "isSubscription": true }]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode o1 = objectMapper.readTree(r1.getResponse().getContentAsString());
+        String order1Id = o1.get("id").asText();
+        LocalDate orderLocalDate = orderRepository.findById(UUID.fromString(order1Id))
+            .orElseThrow()
+            .getCreatedAt()
+            .atZoneSameInstant(ClockConfig.SANTIAGO_ZONE)
+            .toLocalDate();
+
+        // Orden 2: compra normal (80.000), la entregamos y luego la devolvemos -> debe sumar en returnsTotal
+        MvcResult r2 = mockMvc.perform(post("/api/v1/orders")
+                .cookie(customerCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerName": "Cliente Dos",
+                      "customerEmail": "a@test.cl",
+                      "customerWhatsapp": "+56911112222",
+                      "deliveryType": "STORE_PICKUP",
+                      "scheduledDeliveryDate": "2026-05-06",
+                      "paymentMethod": "CASH_ON_DELIVERY",
+                      "items": [{ "variantId": "%s", "quantity": 1, "isSubscription": false }]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        String order2Id = objectMapper.readTree(r2.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + order1Id + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"CONFIRMED\"}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/admin/orders/" + order2Id + "/status")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderStatus\":\"DELIVERED\"}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/admin/orders/" + order2Id + "/return")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Cliente desiste / retracto\",\"restock\":true}"))
+            .andExpect(status().isOk());
+
+        // Métricas DAILY en la fecha real de creación
+        mockMvc.perform(get("/api/v1/admin/dashboard/summary")
+                .cookie(adminCookies)
+                .param("period", "DAILY")
+                .param("date", orderLocalDate.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.period").value("DAILY"))
+            .andExpect(jsonPath("$.totalRevenue").value(68000))
+            .andExpect(jsonPath("$.ordersCount").value(1))
+            .andExpect(jsonPath("$.averageTicket").value(68000))
+            .andExpect(jsonPath("$.discountsTotal").value(12000))
+            .andExpect(jsonPath("$.returnsTotal").value(80000))
+            .andExpect(jsonPath("$.returnsCount").value(1))
+            .andExpect(jsonPath("$.paymentMethodBreakdown[0].paymentMethod").value("CASH_ON_DELIVERY"))
+            .andExpect(jsonPath("$.breakdown.length()").value(24));
+
+        // Operador bloqueado (403) para cerrar caja
+        mockMvc.perform(post("/api/v1/admin/cash-closures")
+                .cookie(operatorCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closureDate\":\"%s\",\"notes\":\"Intento operador\"}".formatted(orderLocalDate)))
+            .andExpect(status().isForbidden());
+
+        // Admin registra cierre de caja diario -> 201 Created
+        mockMvc.perform(post("/api/v1/admin/cash-closures")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closureDate\":\"%s\",\"notes\":\"Cuadratura Transbank OK\"}".formatted(orderLocalDate)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.totalSales").value(148000))
+            .andExpect(jsonPath("$.totalReturns").value(80000))
+            .andExpect(jsonPath("$.netTotal").value(68000))
+            .andExpect(jsonPath("$.ordersCount").value(1))
+            .andExpect(jsonPath("$.closedByEmail").value("adminsec@test.cl"));
+
+        // Segundo cierre el mismo día -> 409 Conflict
+        mockMvc.perform(post("/api/v1/admin/cash-closures")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closureDate\":\"%s\"}".formatted(orderLocalDate)))
+            .andExpect(status().isConflict());
+
+        // Historial de cierres
+        mockMvc.perform(get("/api/v1/admin/cash-closures").cookie(adminCookies))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].notes").value("Cuadratura Transbank OK"));
     }
 }
