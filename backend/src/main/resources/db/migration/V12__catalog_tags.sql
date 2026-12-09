@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS catalog_tags (
 CREATE INDEX IF NOT EXISTS idx_catalog_tags_tenant ON catalog_tags(tenant_id);
 
 CREATE TABLE IF NOT EXISTS product_tags (
-    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
     tag_id BIGINT NOT NULL REFERENCES catalog_tags(id) ON DELETE CASCADE,
     PRIMARY KEY (product_id, tag_id)
 );
