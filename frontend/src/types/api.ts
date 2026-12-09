@@ -72,6 +72,7 @@ export interface Product {
   categoryId: string | null;
   categoryName: string | null;
   variants: ProductVariant[];
+  tags?: CatalogTagItem[];
 }
 
 export interface DeliverySlot {
@@ -702,4 +703,21 @@ export interface StoreDriver {
   vehicleInfo: string | null;
   active: boolean;
   createdAt: string;
+}
+
+
+
+
+export interface CatalogTagItem {
+  id: string;
+  groupName: string;
+  name: string;
+  slug: string;
+  active: boolean;
+}
+
+export interface CatalogTagUpsertPayload {
+  groupName: string;
+  name: string;
+  active: boolean;
 }

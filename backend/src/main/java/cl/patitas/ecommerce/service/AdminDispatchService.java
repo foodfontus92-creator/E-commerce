@@ -41,6 +41,8 @@ import java.util.stream.Collectors;
 @Service
 public class AdminDispatchService {
 
+
+    private final CatalogTagRepository catalogTagRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
     private final CategoryRepository categoryRepository;
@@ -70,6 +72,7 @@ public class AdminDispatchService {
         CategoryRepository categoryRepository,
         CouponRepository couponRepository,
         UserRepository userRepository,
+        CatalogTagRepository catalogTagRepository,
         StoreDriverRepository storeDriverRepository,
         CashClosureRepository cashClosureRepository,
         OrderRepository orderRepository,
@@ -93,6 +96,7 @@ public class AdminDispatchService {
         this.categoryRepository = categoryRepository;
         this.couponRepository = couponRepository;
         this.userRepository = userRepository;
+        this.catalogTagRepository = catalogTagRepository;
         this.storeDriverRepository = storeDriverRepository;
         this.cashClosureRepository = cashClosureRepository;
         this.orderRepository = orderRepository;
@@ -1316,6 +1320,72 @@ public class AdminDispatchService {
         categoryRepository.save(category);
     }
 
+
+    // --- Características / Etiquetas de Catálogo ---
+
+    @Transactional(readOnly = true)
+    public List<CatalogTagDto> listCatalogTags() {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        return catalogTagRepository.findAllByTenantIdOrderByGroupNameAscNameAsc(tenantId).stream()
+                .map(dtoMapper::toCatalogTagDto)
+                .toList();
+    }
+
+    @Transactional
+    public CatalogTagDto createCatalogTag(CatalogTagUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        String cleanGroup = inputSanitizer.sanitizePlainText(request.groupName());
+        String cleanName = inputSanitizer.sanitizePlainText(request.name());
+        String cleanSlug = slugify(cleanGroup + "-" + cleanName);
+        if (cleanSlug.isBlank()) {
+            throw new BusinessValidationException("El nombre de la característica es inválido.");
+        }
+        if (catalogTagRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
+            throw new BusinessValidationException("Ya existe esa característica en este grupo.");
+        }
+
+        CatalogTag tag = new CatalogTag();
+        tag.setTenantId(tenantId);
+        tag.setGroupName(cleanGroup);
+        tag.setName(cleanName);
+        tag.setSlug(cleanSlug);
+        tag.setActive(request.active());
+        return dtoMapper.toCatalogTagDto(catalogTagRepository.save(tag));
+    }
+
+    @Transactional
+    public CatalogTagDto updateCatalogTag(UUID tagId, CatalogTagUpsertRequest request) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        CatalogTag tag = catalogTagRepository.findByIdAndTenantId(tagId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Característica no encontrada."));
+
+        String cleanGroup = inputSanitizer.sanitizePlainText(request.groupName());
+        String cleanName = inputSanitizer.sanitizePlainText(request.name());
+        String cleanSlug = slugify(cleanGroup + "-" + cleanName);
+        if (!tag.getSlug().equals(cleanSlug) && catalogTagRepository.existsByTenantIdAndSlug(tenantId, cleanSlug)) {
+            throw new BusinessValidationException("Ya existe esa característica en este grupo.");
+        }
+
+        tag.setGroupName(cleanGroup);
+        tag.setName(cleanName);
+        tag.setSlug(cleanSlug);
+        tag.setActive(request.active());
+        return dtoMapper.toCatalogTagDto(catalogTagRepository.save(tag));
+    }
+
+    @Transactional
+    public void deleteCatalogTag(UUID tagId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        CatalogTag tag = catalogTagRepository.findByIdAndTenantId(tagId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Característica no encontrada."));
+        tag.setActive(false);
+        catalogTagRepository.save(tag);
+    }
+
     // --- Cupones ---
 
     @Transactional(readOnly = true)
@@ -1691,18 +1761,24 @@ public class AdminDispatchService {
         product.setName(inputSanitizer.sanitizePlainText(request.name()));
         product.setSlug(inputSanitizer.sanitizePlainText(request.slug()).toLowerCase(Locale.ROOT));
         product.setDescription(inputSanitizer.sanitizePlainText(request.description()));
-        product.setPetType(request.petType());
-        product.setLifeStage(request.lifeStage());
-        product.setFoodType(request.foodType());
+        product.setPetType(request.petType() != null ? request.petType() : PetType.DOG);
+        product.setLifeStage(request.lifeStage() != null ? request.lifeStage() : LifeStage.ADULT);
+        product.setFoodType(request.foodType() != null ? request.foodType() : FoodType.DRY);
         product.setBrand(inputSanitizer.sanitizePlainText(request.brand()));
         product.setImageUrl(inputSanitizer.sanitizeSafeUrlOrReference(request.imageUrl()));
         product.setActive(request.active());
         if (request.categoryId() != null) {
             Category category = categoryRepository.findByIdAndTenantId(request.categoryId(), tenantId)
-                .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada en esta tienda."));
+                    .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada en esta tienda."));
             product.setCategory(category);
         } else {
             product.setCategory(null);
+        }
+        if (request.tagIds() != null) {
+            Set<CatalogTag> resolvedTags = request.tagIds().isEmpty()
+                    ? new LinkedHashSet<>()
+                    : new LinkedHashSet<>(catalogTagRepository.findAllByTenantIdAndIdIn(tenantId, request.tagIds()));
+            product.setTags(resolvedTags);
         }
     }
 

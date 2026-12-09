@@ -28,27 +28,45 @@ public class DtoMapper {
         );
     }
 
+    public CatalogTagDto toCatalogTagDto(CatalogTag tag) {
+        return new CatalogTagDto(
+                tag.getId(),
+                tag.getGroupName(),
+                tag.getName(),
+                tag.getSlug(),
+                tag.isActive()
+        );
+    }
+
     public ProductResponse toProductResponse(Product product) {
         List<ProductVariantResponse> variants = product.getVariants().stream()
-            .sorted(Comparator.comparing(ProductVariant::getWeightKg))
-            .map(this::toVariantResponse)
-            .toList();
+                .sorted(Comparator.comparing(ProductVariant::getWeightKg))
+                .map(this::toVariantResponse)
+                .toList();
+
+        List<CatalogTagDto> tags = product.getTags() == null
+                ? List.of()
+                : product.getTags().stream()
+                .sorted(Comparator.comparing(CatalogTag::getGroupName).thenComparing(CatalogTag::getName))
+                .map(this::toCatalogTagDto)
+                .toList();
 
         Category category = product.getCategory();
         return new ProductResponse(
-            product.getId(),
-            product.getName(),
-            product.getSlug(),
-            product.getDescription(),
-            product.getPetType(),
-            product.getLifeStage(),
-            product.getFoodType(),
-            product.getBrand(),
-            product.getImageUrl(),
-            product.isActive(),
-            category != null ? category.getId() : null,
-            category != null ? category.getName() : null,
-            variants
+                product.getId(),
+                product.getName(),
+                product.getSlug(),
+                product.getDescription(),
+                product.getPetType(),
+                product.getLifeStage(),
+                product.getFoodType(),
+                product.getBrand(),
+                product.getImageUrl(),
+                product.isActive(),
+                category != null ? category.getId() : null,
+                category != null ? category.getName() : null,
+                variants,
+                tags
         );
     }
 

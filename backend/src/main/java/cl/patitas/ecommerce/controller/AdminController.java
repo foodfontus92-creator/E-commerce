@@ -235,6 +235,37 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
+// --- Características / Etiquetas de Catálogo ---
+
+    @GetMapping("/tags")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CatalogTagDto>> listCatalogTags() {
+        return ResponseEntity.ok(adminDispatchService.listCatalogTags());
+    }
+
+    @PostMapping("/tags")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CatalogTagDto> createCatalogTag(@Valid @RequestBody CatalogTagUpsertRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminDispatchService.createCatalogTag(request));
+    }
+
+    @PutMapping("/tags/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CatalogTagDto> updateCatalogTag(
+            @PathVariable UUID id,
+            @Valid @RequestBody CatalogTagUpsertRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.updateCatalogTag(id, request));
+    }
+
+    @DeleteMapping("/tags/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteCatalogTag(@PathVariable UUID id) {
+        adminDispatchService.deleteCatalogTag(id);
+        return ResponseEntity.noContent().build();
+    }
+
+
     // --- Usuarios de la Tienda ---
 
     @GetMapping("/users")

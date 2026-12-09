@@ -46,17 +46,15 @@ import { useTenantStore } from '../store/useTenantStore';
 import { AdminOrdersPanel } from './AdminOrdersPage';
 import type {
   CashClosureItem,
+  CatalogTagItem,
   CategoryItem,
   CouponItem,
   DashboardPeriod,
   DispatchRouteResponse,
-  FoodType,
-  LifeStage,
   OrderResponse,
   OrderStatus,
   OrderSummaryResponse,
   PaymentMethod,
-  PetType,
   Product,
   ProductDeleteResponse,
   ProductVariant,
@@ -132,6 +130,9 @@ export function AdminPage() {
   const [reopeningClosureId, setReopeningClosureId] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [tags, setTags] = useState<CatalogTagItem[]>([]);
+  const [newTagIds, setNewTagIds] = useState<string[]>([]);
+  const [editProdTagIds, setEditProdTagIds] = useState<string[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
   const [storeUsers, setStoreUsers] = useState<StoreUserSummary[]>([]);
   const [drivers, setDrivers] = useState<StoreDriver[]>([]);
@@ -145,9 +146,6 @@ export function AdminPage() {
   const [newBrand, setNewBrand] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
-  const [newPetType, setNewPetType] = useState<PetType>('DOG');
-  const [newLifeStage, setNewLifeStage] = useState<LifeStage>('ADULT');
-  const [newFoodType, setNewFoodType] = useState<FoodType>('DRY');
   const [newPrice, setNewPrice] = useState('29990');
   const [newWeight, setNewWeight] = useState('3.0');
   const [newStock, setNewStock] = useState('15');
@@ -254,6 +252,7 @@ export function AdminPage() {
         ordersRes,
         prodRes,
         catRes,
+        tagsRes,
         couponRes,
         usersRes,
         driversRes,
@@ -263,6 +262,7 @@ export function AdminPage() {
         api.get<OrderResponse[]>('/admin/orders'),
         api.get<Product[]>('/admin/products'),
         api.get<CategoryItem[]>('/admin/categories'),
+        api.get<CatalogTagItem[]>('/admin/tags'),
         api.get<CouponItem[]>('/admin/coupons'),
         api.get<StoreUserSummary[]>('/admin/users'),
         api.get<StoreDriver[]>('/admin/drivers'),
@@ -272,6 +272,7 @@ export function AdminPage() {
       setOrders(ordersRes.data);
       setProducts(prodRes.data);
       setCategories(catRes.data);
+      setTags(tagsRes.data);
       setCoupons(couponRes.data);
       setStoreUsers(usersRes.data);
       setDrivers(driversRes.data);
@@ -371,6 +372,20 @@ export function AdminPage() {
       activeOffersCount,
     };
   }, [orders, products]);
+
+  const activeGroupedTags = useMemo(() => {
+    const map = new Map<string, CatalogTagItem[]>();
+    for (const t of tags) {
+      if (!t.active) continue;
+      const list = map.get(t.groupName) ?? [];
+      list.push(t);
+      map.set(t.groupName, list);
+    }
+    return Array.from(map.entries());
+  }, [tags]);
+
+  const toggleSelection = (list: string[], id: string): string[] =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
   if (!initialized) {
     return (
@@ -591,20 +606,18 @@ export function AdminPage() {
       Math.floor(Math.random() * 900 + 100);
     const sku = `SKU-${Math.floor(Math.random() * 90000 + 10000)}`;
 
-    try {
+try {
       await api.post('/admin/products', {
         name: newName.trim(),
         slug,
         description: newDescription.trim() || `${newName.trim()} - ${newBrand.trim()}`,
-        petType: newPetType,
-        lifeStage: newLifeStage,
-        foodType: newFoodType,
         brand: newBrand.trim(),
         imageUrl:
           newImageUrl.trim() ||
           'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=800&q=80',
         active: true,
         categoryId: newCategoryId || undefined,
+        tagIds: newTagIds,
         variants: [
           {
             weightKg: Number(newWeight),
@@ -620,6 +633,7 @@ export function AdminPage() {
       setNewDescription('');
       setNewImageUrl('');
       setNewCategoryId('');
+      setNewTagIds([]);
       notify('Producto creado en el catálogo.');
       await loadAll();
     } catch (err) {
@@ -680,18 +694,18 @@ export function AdminPage() {
     }
   };
 
-  const handleOpenEditProduct = (product: Product) => {
+ const handleOpenEditProduct = (product: Product) => {
     setEditingProduct(product);
     setEditProdName(product.name);
     setEditProdBrand(product.brand);
     setEditProdDescription(product.description);
     setEditProdImageUrl(product.imageUrl);
-    setEditProdCategoryId(product.categoryId ?? '');
+    setEditProdCategoryId(product.categoryId || '');
     setEditProdActive(product.active);
-    setError(null);
+    setEditProdTagIds((product.tags ?? []).map((t) => t.id));
   };
 
-  const handleSaveEditProduct = async (e: React.FormEvent) => {
+const handleSaveEditProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
     setSavingEditProduct(true);
@@ -708,6 +722,7 @@ export function AdminPage() {
         imageUrl: editProdImageUrl.trim(),
         active: editProdActive,
         categoryId: editProdCategoryId || undefined,
+        tagIds: editProdTagIds,
       });
       notify(`Producto "${editProdName.trim()}" actualizado correctamente.`);
       setEditingProduct(null);
@@ -1544,35 +1559,56 @@ export function AdminPage() {
                         ))}
                     </select>
                   )}
-                  <div className="grid grid-cols-3 gap-2">
+                {categories.length > 0 && (
                     <select
-                      value={newPetType}
-                      onChange={(e) => setNewPetType(e.target.value as PetType)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
+                      value={newCategoryId}
+                      onChange={(e) => setNewCategoryId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
                     >
-                      <option value="DOG">Línea A</option>
-                      <option value="CAT">Línea B</option>
+                      <option value="">Sin categoría asignada</option>
+                      {categories
+                        .filter((c) => c.active)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Categoría: {c.name}
+                          </option>
+                        ))}
                     </select>
-                    <select
-                      value={newLifeStage}
-                      onChange={(e) => setNewLifeStage(e.target.value as LifeStage)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
-                    >
-                      <option value="PUPPY">Inicial</option>
-                      <option value="ADULT">Estándar</option>
-                      <option value="SENIOR">Especial</option>
-                    </select>
-                    <select
-                      value={newFoodType}
-                      onChange={(e) => setNewFoodType(e.target.value as FoodType)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs"
-                    >
-                      <option value="DRY">Estándar</option>
-                      <option value="WET">Pack</option>
-                      <option value="BARF">Mayorista</option>
-                      <option value="SNACKS">Complemento</option>
-                    </select>
-                  </div>
+                  )}
+
+                  {activeGroupedTags.length > 0 && (
+                    <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                      <span className="block text-[11px] font-extrabold text-slate-700">
+                        Características / Filtros del producto
+                      </span>
+                      {activeGroupedTags.map(([group, items]) => (
+                        <div key={group} className="space-y-1">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            {group}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {items.map((tag) => {
+                              const checked = newTagIds.includes(tag.id);
+                              return (
+                                <button
+                                  key={tag.id}
+                                  type="button"
+                                  onClick={() => setNewTagIds((prev) => toggleSelection(prev, tag.id))}
+                                  className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                                    checked
+                                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                                  }`}
+                                >
+                                  {tag.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       required
@@ -1696,7 +1732,7 @@ export function AdminPage() {
                     key={p.id}
                     className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-extrabold text-slate-900">{p.name}</h3>
@@ -1705,6 +1741,14 @@ export function AdminPage() {
                               {p.categoryName}
                             </span>
                           )}
+                          {(p.tags ?? []).map((t) => (
+                            <span
+                              key={t.id}
+                              className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"
+                            >
+                              {t.name}
+                            </span>
+                          ))}
                         </div>
                         <p className="text-xs text-slate-500">
                           {p.brand} · /{p.slug}
@@ -1934,9 +1978,10 @@ export function AdminPage() {
           )}
 
           {/* TAB 6: DATOS Y CONTACTO DE LA TIENDA */}
-          {!isOperator && tab === 'categories' && (
+         {!isOperator && tab === 'categories' && (
             <AdminCategoriesTab
               categories={categories}
+              tags={tags}
               onReload={loadAll}
               onError={setError}
               onNotify={notify}
@@ -2337,6 +2382,41 @@ export function AdminPage() {
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                 />
               </div>
+
+
+                            {activeGroupedTags.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                  <span className="block text-xs font-bold text-slate-700">
+                    Características / Filtros
+                  </span>
+                  {activeGroupedTags.map(([group, items]) => (
+                    <div key={group} className="space-y-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        {group}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {items.map((tag) => {
+                          const checked = editProdTagIds.includes(tag.id);
+                          return (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              onClick={() => setEditProdTagIds((prev) => toggleSelection(prev, tag.id))}
+                              className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                                checked
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {tag.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
                 <input

@@ -370,4 +370,18 @@ public final class AdminDtos {
         @Size(max = 150, message = "La información del vehículo no debe superar 150 caracteres.")
         String vehicleInfo
     ) {}
+
+
+
+    public record CatalogTagUpsertRequest(
+            @NotBlank(message = "El grupo de característica es obligatorio.")
+            @Size(max = 80)
+            String groupName,
+
+            @NotBlank(message = "El nombre de la etiqueta es obligatorio.")
+            @Size(max = 80)
+            String name,
+
+            boolean active
+    ) {}
 }

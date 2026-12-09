@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { STORE_WHATSAPP, api, extractErrorMessage } from '../lib/api';
 import { normalizeWhatsappDigits } from '../lib/tenant';
-import type { CategoryItem, Product } from '../types/api';
+import type { CatalogTagItem, CategoryItem, Product } from '../types/api';
 import { ProductCard } from '../components/ProductCard';
 import { useTenantStore } from '../store/useTenantStore';
 
@@ -168,6 +168,8 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const [error, setError] = useState<string | null>(null);
   const [selectedBrand, setSelectedBrand] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [catalogTags, setCatalogTags] = useState<CatalogTagItem[]>([]);
+const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [onlyOffersLocal, setOnlyOffersLocal] = useState<boolean>(mode === 'offers');
   const [activeHeroSrc, setActiveHeroSrc] = useState<string>(
     heroImageUrl?.trim() || DEFAULT_HERO_PET_IMAGE
@@ -212,17 +214,42 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
     void loadProducts(search);
   }, [search, loadProducts]);
 
-  useEffect(() => {
-    api
-      .get<CategoryItem[]>('/categories')
-      .then((res) => setCategories(res.data))
-      .catch(() => setCategories([]));
-  }, []);
+ useEffect(() => {
+  api
+    .get<CategoryItem[]>('/categories')
+    .then((res) => setCategories(res.data))
+    .catch(() => setCategories([]));
+
+  api
+    .get<CatalogTagItem[]>('/categories/tags')
+    .then((res) => setCatalogTags(res.data))
+    .catch(() => setCatalogTags([]));
+}, []);
+
+
 
   const brands = useMemo(
     () => Array.from(new Set(products.map((p) => p.brand))).sort(),
     [products]
   );
+
+
+  const visibleGroupedTags = useMemo(() => {
+  const usedIds = new Set<string>();
+  for (const p of products) {
+    for (const t of p.tags ?? []) {
+      usedIds.add(t.id);
+    }
+  }
+  const map = new Map<string, CatalogTagItem[]>();
+  for (const tag of catalogTags) {
+    if (!usedIds.has(tag.id)) continue;
+    const list = map.get(tag.groupName) ?? [];
+    list.push(tag);
+    map.set(tag.groupName, list);
+  }
+  return Array.from(map.entries());
+}, [products, catalogTags]);
 
   const displayedProducts = useMemo(() => {
     let list = products;
@@ -232,13 +259,19 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
     if (selectedBrand) {
       list = list.filter((p) => p.brand === selectedBrand);
     }
+    if (selectedTagIds.length > 0) {
+      list = list.filter((p) => {
+        const prodTagIds = new Set((p.tags ?? []).map((t) => t.id));
+        return selectedTagIds.every((id) => prodTagIds.has(id));
+      });
+    }
     if (showOffersOnly) {
       list = [...list]
         .filter(isOfferOrBulkPack)
         .sort((a, b) => getOfferScore(b) - getOfferScore(a));
     }
     return list;
-  }, [products, selectedCategoryId, selectedBrand, showOffersOnly]);
+  }, [products, selectedCategoryId, selectedBrand, selectedTagIds, showOffersOnly]);
 
   const updateSearchQuery = (value: string) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -725,7 +758,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
               }`}
             >
               Todas las categorías
-            </button>
+         </button>
             {categories.map((cat) => {
               const active = selectedCategoryId === cat.id;
               return (
@@ -744,6 +777,46 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {visibleGroupedTags.length > 0 && (
+          <div className="mt-3 space-y-2 rounded-2xl border border-sage-200/80 bg-white/80 p-3.5">
+            {visibleGroupedTags.map(([groupName, groupTags]) => (
+              <div key={groupName} className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-ink/60">
+                  {groupName}:
+                </span>
+                {groupTags.map((tag) => {
+                  const active = selectedTagIds.includes(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedTagIds((prev) =>
+                          prev.includes(tag.id)
+                            ? prev.filter((id) => id !== tag.id)
+                            : [...prev, tag.id]
+                        )
+                      }
+                      style={
+                        active
+                          ? { backgroundColor: accentColor, borderColor: accentColor }
+                          : undefined
+                      }
+                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        active
+                          ? 'text-white shadow-2xs'
+                          : 'border-sage-200 bg-oat text-ink/75 hover:border-sage-400'
+                      }`}
+                    >
+                      {tag.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         )}
 
@@ -777,19 +850,19 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
         ) : displayedProducts.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-sage-200 bg-white p-10 text-center">
             <p className="text-base font-extrabold text-ink">
-              {showOffersOnly && !search && !selectedBrand
+              {showOffersOnly && !search && !selectedBrand && selectedTagIds.length === 0
                 ? 'Por el momento no hay ofertas o packs mayoristas publicados.'
-                : search || selectedBrand
+                : search || selectedBrand || selectedTagIds.length > 0
                 ? 'No encontramos productos disponibles con los filtros seleccionados.'
                 : 'Esta tienda aún no tiene productos publicados en su catálogo.'}
             </p>
             <p className="mt-1 text-xs text-ink/65">
-              {search || selectedBrand || showOffersOnly
+              {search || selectedBrand || showOffersOnly || selectedTagIds.length > 0
                 ? 'Prueba limpiar los filtros o explorar todo el catálogo disponible.'
                 : `Si necesitas ayuda directa, contáctanos por WhatsApp con ${storeName}.`}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
-              {(search || selectedBrand || onlyOffersLocal) && (
+              {(search || selectedBrand || onlyOffersLocal || selectedTagIds.length > 0) && (
                 <button
                   type="button"
                   onClick={clearFilters}

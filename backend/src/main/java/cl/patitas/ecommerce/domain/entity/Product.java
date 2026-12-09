@@ -8,10 +8,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
 
 @Entity
 @Table(
@@ -142,4 +139,19 @@ public class Product {
     public int hashCode() {
         return getClass().hashCode();
     }
+
+
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "product_tags",
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "tag_id")
+    )
+    private Set<CatalogTag> tags = new LinkedHashSet<>();
+
+
+
+    public Set<CatalogTag> getTags() { return tags; }
+    public void setTags(Set<CatalogTag> tags) { this.tags = tags; }
 }
