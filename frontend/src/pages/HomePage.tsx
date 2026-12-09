@@ -368,9 +368,17 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
                     </strong>
                     <span>Productos activos</span>
                   </div>
-                  <div>
+                <div>
                     <strong className="block text-lg font-extrabold text-white sm:text-xl">
-                      Hasta 12%
+                      {(() => {
+                        const maxDiscount = Math.max(
+                          0,
+                          ...products.flatMap((p) =>
+                            p.variants.map((v) => v.subscriptionDiscountPercent || 0)
+                          )
+                        );
+                        return maxDiscount > 0 ? `Hasta ${maxDiscount}%` : 'Activa';
+                      })()}
                     </strong>
                     <span>Ahorro suscripción</span>
                   </div>
