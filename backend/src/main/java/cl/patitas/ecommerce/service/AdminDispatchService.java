@@ -1316,8 +1316,24 @@ public class AdminDispatchService {
         requireClientAdminAllowed(tenantId);
         Category category = categoryRepository.findByIdAndTenantId(categoryId, tenantId)
             .orElseThrow(() -> new ResourceNotFoundException("Categoría no encontrada."));
-        category.setActive(false);
-        categoryRepository.save(category);
+
+        for (Product product : productRepository.findAllByTenantIdOrderByNameAsc(tenantId)) {
+            if (product.getCategory() != null && categoryId.equals(product.getCategory().getId())) {
+                product.setCategory(null);
+                productRepository.save(product);
+            }
+        }
+
+        String slug = category.getSlug();
+        categoryRepository.delete(category);
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "CATEGORY_DELETED",
+            "CATEGORY",
+            slug,
+            "Categoría eliminada definitivamente: " + category.getName()
+        );
     }
 
 

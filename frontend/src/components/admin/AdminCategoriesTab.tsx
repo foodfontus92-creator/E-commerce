@@ -269,15 +269,14 @@ export function AdminCategoriesTab({
                     >
                       {cat.active ? 'Desactivar' : 'Activar'}
                     </button>
-                    {cat.active && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(cat)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      title="Eliminar categoría"
+                      onClick={() => void handleDelete(cat)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}
