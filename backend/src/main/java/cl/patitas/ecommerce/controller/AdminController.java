@@ -333,4 +333,15 @@ public class AdminController {
     ) {
         return ResponseEntity.ok(adminDispatchService.updateStoreSettings(request));
     }
+
+
+    @PatchMapping("/products/{id}/featured")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> toggleProductFeatured(
+            @PathVariable UUID id,
+            @Valid @RequestBody ToggleFeaturedRequest request
+    ) {
+        return ResponseEntity.ok(adminDispatchService.toggleProductFeatured(id, request.featured()));
+    }
+
 }

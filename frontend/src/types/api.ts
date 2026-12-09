@@ -69,6 +69,7 @@ export interface Product {
   brand: string;
   imageUrl: string;
   active: boolean;
+  featured: boolean;
   categoryId: string | null;
   categoryName: string | null;
   variants: ProductVariant[];

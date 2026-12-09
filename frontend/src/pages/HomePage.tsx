@@ -182,6 +182,17 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const search = searchParams.get('q') ?? '';
   const showOffersOnly = mode === 'offers' || onlyOffersLocal;
 
+  const categoryParam = searchParams.get('category') ?? '';
+  const tagParam = searchParams.get('tag') ?? '';
+
+  useEffect(() => {
+    setSelectedCategoryId(categoryParam);
+  }, [categoryParam]);
+
+  useEffect(() => {
+    setSelectedTagIds(tagParam ? [tagParam] : []);
+  }, [tagParam]);
+
   useEffect(() => {
     setOnlyOffersLocal(mode === 'offers');
   }, [mode]);
@@ -235,21 +246,25 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
 
 
   const visibleGroupedTags = useMemo(() => {
-  const usedIds = new Set<string>();
-  for (const p of products) {
-    for (const t of p.tags ?? []) {
-      usedIds.add(t.id);
+    const sourceProducts = selectedCategoryId
+      ? products.filter((p) => p.categoryId === selectedCategoryId)
+      : products;
+
+    const usedIds = new Set<string>();
+    for (const p of sourceProducts) {
+      for (const t of p.tags ?? []) {
+        usedIds.add(t.id);
+      }
     }
-  }
-  const map = new Map<string, CatalogTagItem[]>();
-  for (const tag of catalogTags) {
-    if (!usedIds.has(tag.id)) continue;
-    const list = map.get(tag.groupName) ?? [];
-    list.push(tag);
-    map.set(tag.groupName, list);
-  }
-  return Array.from(map.entries());
-}, [products, catalogTags]);
+    const map = new Map<string, CatalogTagItem[]>();
+    for (const tag of catalogTags) {
+      if (!usedIds.has(tag.id)) continue;
+      const list = map.get(tag.groupName) ?? [];
+      list.push(tag);
+      map.set(tag.groupName, list);
+    }
+    return Array.from(map.entries());
+  }, [products, catalogTags, selectedCategoryId]);
 
   const displayedProducts = useMemo(() => {
     let list = products;
@@ -286,9 +301,12 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const clearFilters = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('q');
+    nextParams.delete('category');
+    nextParams.delete('tag');
     setSearchParams(nextParams, { replace: true });
     setSelectedBrand('');
     setSelectedCategoryId('');
+    setSelectedTagIds([]);
     if (mode !== 'offers') {
       setOnlyOffersLocal(false);
     }
@@ -862,16 +880,19 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
                 : `Si necesitas ayuda directa, contáctanos por WhatsApp con ${storeName}.`}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
-              {(search || selectedBrand || onlyOffersLocal || selectedTagIds.length > 0) && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  style={{ backgroundColor: accentColor }}
-                  className="rounded-xl px-4 py-2 text-xs font-bold text-white"
-                >
-                  Ver todo el catálogo
-                </button>
-              )}
+              {(search ||
+              selectedBrand ||
+              selectedCategoryId ||
+              selectedTagIds.length > 0 ||
+              (mode !== 'offers' && onlyOffersLocal)) && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-xs font-bold text-terracotta-600 underline hover:text-terracotta-500"
+              >
+                Limpiar filtros
+              </button>
+            )}
               {mode === 'offers' && (
                 <Link
                   to="/catalogo"

@@ -19,6 +19,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Star,
   Settings,
   ShoppingBag,
   Tag,
@@ -683,7 +684,7 @@ try {
     }
   };
 
-  const handleToggleProductActive = async (product: Product) => {
+const handleToggleProductActive = async (product: Product) => {
     setError(null);
     try {
       await api.patch(`/admin/products/${product.id}/active`, { active: !product.active });
@@ -691,6 +692,23 @@ try {
       await loadAll();
     } catch (err) {
       setError(extractErrorMessage(err, 'No se pudo actualizar el estado del producto.'));
+    }
+  };
+
+  const handleToggleProductFeatured = async (product: Product) => {
+    setError(null);
+    try {
+      await api.patch(`/admin/products/${product.id}/featured`, {
+        featured: !product.featured,
+      });
+      notify(
+        product.featured
+          ? `Producto "${product.name}" quitado de destacados.`
+          : `Producto "${product.name}" marcado como destacado en portada.`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo actualizar el estado destacado.'));
     }
   };
 
@@ -1770,6 +1788,39 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                           <Pencil className="h-3 w-3" />
                           Editar
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditProduct(p)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Editar
+                        </button>
+
+                        {/* 👇 PEGA AQUÍ EL BOTÓN DESTACAR 👇 */}
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleProductFeatured(p)}
+                          title={
+                            p.featured
+                              ? 'Quitar de productos destacados en portada'
+                              : 'Destacar en portada'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition ${
+                            p.featured
+                              ? 'border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Star
+                            className={`h-3 w-3 ${
+                              p.featured ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
+                            }`}
+                          />
+                          {p.featured ? 'Destacado' : 'Destacar'}
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => void handleToggleProductActive(p)}
@@ -1777,6 +1828,7 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                         >
                           {p.active ? 'Desactivar' : 'Activar'}
                         </button>
+
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId((prev) => (prev === p.id ? null : p.id))}

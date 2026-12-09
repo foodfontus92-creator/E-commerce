@@ -60,6 +60,9 @@ public class Product {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    @Column(name = "featured", nullable = false)
+    private boolean featured = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     private Category category;
@@ -154,4 +157,9 @@ public class Product {
 
     public Set<CatalogTag> getTags() { return tags; }
     public void setTags(Set<CatalogTag> tags) { this.tags = tags; }
+
+
+
+    public boolean isFeatured() { return featured; }
+    public void setFeatured(boolean featured) { this.featured = featured; }
 }

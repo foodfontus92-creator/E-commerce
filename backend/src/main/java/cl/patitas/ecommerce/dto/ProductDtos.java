@@ -42,6 +42,7 @@ public final class ProductDtos {
             String brand,
             String imageUrl,
             boolean active,
+            boolean featured,
             UUID categoryId,
             String categoryName,
             List<ProductVariantResponse> variants,

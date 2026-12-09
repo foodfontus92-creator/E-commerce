@@ -63,6 +63,7 @@ public class DtoMapper {
                 product.getBrand(),
                 product.getImageUrl(),
                 product.isActive(),
+                product.isFeatured(),
                 category != null ? category.getId() : null,
                 category != null ? category.getName() : null,
                 variants,

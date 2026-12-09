@@ -1573,6 +1573,17 @@ public class AdminDispatchService {
         return toStoreDriverResponse(saved);
     }
 
+
+    @Transactional
+    public ProductResponse toggleProductFeatured(UUID id, boolean featured) {
+        Long tenantId = TenantContext.requireTenantId();
+        Product product = productRepository.findWithVariantsByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado"));
+        product.setFeatured(featured);
+        return dtoMapper.toProductResponse(productRepository.save(product));
+    }
+
+
     private StoreDriverResponse toStoreDriverResponse(StoreDriver driver) {
         return new StoreDriverResponse(
             driver.getId(),

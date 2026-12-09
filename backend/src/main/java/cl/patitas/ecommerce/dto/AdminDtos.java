@@ -384,4 +384,6 @@ public final class AdminDtos {
 
             boolean active
     ) {}
+
+    public record ToggleFeaturedRequest(boolean featured) {}
 }
