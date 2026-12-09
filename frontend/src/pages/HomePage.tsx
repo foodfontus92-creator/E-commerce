@@ -4,6 +4,8 @@ import {
   ArrowDownRight,
   Award,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Flame,
   Heart,
@@ -35,55 +37,42 @@ const FALLBACK_PET_IMAGE =
 const LIFESTYLE_BANNER_IMAGE =
   'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=1100&q=80';
 
-interface QuickCategoryShowcase {
-  id: string;
-  title: string;
-  subtitle: string;
-  badge: string;
-  imageUrl: string;
-  keywords: string[];
-  offersOnly?: boolean;
-}
-
-const SHOWCASE_CARDS: QuickCategoryShowcase[] = [
+const CATEGORY_VISUAL_PRESETS: Array<{ keywords: string[]; imageUrl: string; subtitle: string }> = [
   {
-    id: 'perros',
-    title: 'Perros',
-    subtitle: 'Alimento completo, razas pequeñas y grandes',
-    badge: 'Nutrición Diaria',
-    imageUrl:
-      'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=800&q=80',
     keywords: ['perro', 'canino', 'cachorro', 'dog'],
+    imageUrl: 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=600&q=80',
+    subtitle: 'Alimentos y snacks para perros',
   },
   {
-    id: 'gatos',
-    title: 'Gatos',
-    subtitle: 'Fórmulas ricas en proteína y cuidado urinario',
-    badge: 'Felinos',
-    imageUrl:
-      'https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=800&q=80',
     keywords: ['gato', 'felino', 'gatito', 'cat'],
+    imageUrl: 'https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=600&q=80',
+    subtitle: 'Nutrición y cuidado felino',
   },
   {
-    id: 'snacks',
-    title: 'Snacks & Naturales',
-    subtitle: 'Premios saludables, húmedos y suplementos',
-    badge: '100% Natural',
-    imageUrl:
-      'https://images.unsplash.com/photo-1535930891776-0c2dfb7fda1a?auto=format&fit=crop&w=800&q=80',
-    keywords: ['snack', 'premio', 'barf', 'húmedo', 'humedo', 'natural', 'suplemento'],
+    keywords: ['snack', 'premio', 'barf', 'natural', 'humedo', 'húmedo'],
+    imageUrl: 'https://images.unsplash.com/photo-1535930891776-0c2dfb7fda1a?auto=format&fit=crop&w=600&q=80',
+    subtitle: 'Premios naturales y dieta BARF',
   },
   {
-    id: 'ofertas',
-    title: 'Packs & Suscripción',
-    subtitle: 'Sacos ahorro y descuentos recurrentes',
-    badge: 'Ahorro Real',
-    imageUrl:
-      'https://images.unsplash.com/photo-1601758228041-f3b2795255f1?auto=format&fit=crop&w=800&q=80',
-    keywords: [],
-    offersOnly: true,
+    keywords: ['aseo', 'higiene', 'arena', 'limpieza', 'farmacia'],
+    imageUrl: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=600&q=80',
+    subtitle: 'Higiene, arenas y bienestar',
+  },
+  {
+    keywords: ['accesorio', 'juguete', 'cama', 'correa', 'otro'],
+    imageUrl: 'https://images.unsplash.com/photo-1601758228041-f3b2795255f1?auto=format&fit=crop&w=600&q=80',
+    subtitle: 'Accesorios y complementos',
   },
 ];
+
+function getCategoryImage(categoryName: string, index: number): string {
+  const lower = categoryName.toLowerCase();
+  const match = CATEGORY_VISUAL_PRESETS.find((preset) =>
+    preset.keywords.some((kw) => lower.includes(kw))
+  );
+  if (match) return match.imageUrl;
+  return CATEGORY_VISUAL_PRESETS[index % CATEGORY_VISUAL_PRESETS.length].imageUrl;
+}
 
 function RevealOnScroll({
   children,
@@ -169,16 +158,10 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const [selectedBrand, setSelectedBrand] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [catalogTags, setCatalogTags] = useState<CatalogTagItem[]>([]);
-const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [onlyOffersLocal, setOnlyOffersLocal] = useState<boolean>(mode === 'offers');
   const [onlyFeaturedLocal, setOnlyFeaturedLocal] = useState<boolean>(false);
-  const [activeHeroSrc, setActiveHeroSrc] = useState<string>(
-    heroImageUrl?.trim() || DEFAULT_HERO_PET_IMAGE
-  );
-
-  useEffect(() => {
-    setActiveHeroSrc(heroImageUrl?.trim() || DEFAULT_HERO_PET_IMAGE);
-  }, [heroImageUrl]);
+  const [activeSlide, setActiveSlide] = useState<number>(0);
 
   const search = searchParams.get('q') ?? '';
   const showOffersOnly = mode === 'offers' || onlyOffersLocal;
@@ -226,25 +209,67 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
     void loadProducts(search);
   }, [search, loadProducts]);
 
- useEffect(() => {
-  api
-    .get<CategoryItem[]>('/categories')
-    .then((res) => setCategories(res.data))
-    .catch(() => setCategories([]));
+  useEffect(() => {
+    api
+      .get<CategoryItem[]>('/categories')
+      .then((res) => setCategories(res.data))
+      .catch(() => setCategories([]));
 
-  api
-    .get<CatalogTagItem[]>('/categories/tags')
-    .then((res) => setCatalogTags(res.data))
-    .catch(() => setCatalogTags([]));
-}, []);
+    api
+      .get<CatalogTagItem[]>('/categories/tags')
+      .then((res) => setCatalogTags(res.data))
+      .catch(() => setCatalogTags([]));
+  }, []);
 
+  const heroSlides = useMemo(() => {
+    const baseImage = heroImageUrl?.trim() || DEFAULT_HERO_PET_IMAGE;
+    return [
+      {
+        badge: tagline || 'Nutrición Real · Bienestar para tu Mascota',
+        title: heroTitle?.trim() || `Nutrición natural y real en ${storeName}`,
+        subtitle:
+          heroSubtitle?.trim() ||
+          'Alimentos seleccionados, snacks saludables y suscripciones con despacho programado directo a tu puerta.',
+        imageUrl: baseImage,
+        ctaLabel: 'Explorar catálogo',
+        ctaAction: 'catalog' as const,
+        highlightTag: 'Envío Chile',
+      },
+      {
+        badge: 'Ahorro Mensual · Suscripción Flexible',
+        title: 'Programa su alimento y ahorra todos los meses',
+        subtitle:
+          'Activa despacho recurrente en tus formatos favoritos o aprovecha nuestros sacos ahorro con stock garantizado.',
+        imageUrl: 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=1200&q=80',
+        ctaLabel: 'Ver Ofertas / Packs',
+        ctaAction: 'offers' as const,
+        highlightTag: 'Hasta 15% dcto',
+      },
+      {
+        badge: 'Calidad Certificada · Perros y Gatos',
+        title: 'Ingredientes seleccionados para una vida plena',
+        subtitle:
+          'Fórmulas súper premium, dieta BARF y accesorios pensados para cada etapa de vida de tu mascota.',
+        imageUrl: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=1200&q=80',
+        ctaLabel: 'Ver Destacados',
+        ctaAction: 'featured' as const,
+        highlightTag: 'Stock Real',
+      },
+    ];
+  }, [tagline, heroTitle, storeName, heroSubtitle, heroImageUrl]);
 
+  useEffect(() => {
+    if (mode !== 'home') return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % heroSlides.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [mode, heroSlides.length]);
 
   const brands = useMemo(
     () => Array.from(new Set(products.map((p) => p.brand))).sort(),
     [products]
   );
-
 
   const visibleGroupedTags = useMemo(() => {
     const sourceProducts = selectedCategoryId
@@ -331,50 +356,31 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
     }
   };
 
-  const handleShowcaseClick = (card: QuickCategoryShowcase) => {
+  const handleCategoryCircleClick = (categoryId: string) => {
     setSelectedBrand('');
-    if (card.offersOnly) {
-      setSelectedCategoryId('');
-      updateSearchQuery('');
-      setOnlyOffersLocal(true);
-      scrollToCatalog();
-      return;
-    }
-
     setOnlyOffersLocal(false);
-    const matchedCategory = categories.find((cat) =>
-      card.keywords.some((kw) => cat.name.toLowerCase().includes(kw))
-    );
-
-    if (matchedCategory) {
-      updateSearchQuery('');
-      setSelectedCategoryId(matchedCategory.id);
-    } else {
-      setSelectedCategoryId('');
-      updateSearchQuery(card.keywords[0] || '');
-    }
+    setOnlyFeaturedLocal(false);
+    setSelectedTagIds([]);
+    updateSearchQuery('');
+    setSelectedCategoryId(categoryId);
     scrollToCatalog();
   };
 
   const accentColor = primaryColor || 'var(--color-primary)';
   const cleanPhone = normalizeWhatsappDigits(whatsappNumber, STORE_WHATSAPP);
-  const resolvedTitle = heroTitle?.trim() || `Nutrición natural y real en ${storeName}`;
-  const resolvedSubtitle =
-    heroSubtitle?.trim() ||
-    'Alimentos seleccionados, snacks saludables y suscripciones con despacho programado directo a tu puerta.';
+  const currentSlide = heroSlides[activeSlide] ?? heroSlides[0];
 
   return (
     <div className="overflow-x-clip">
       {mode === 'home' ? (
         <>
-          {/* Hero Banner Visual Interactivo */}
+          {/* Hero Carrusel Moderno */}
           <section
-            className="relative overflow-hidden text-white"
+            className="relative overflow-hidden text-white transition-all duration-500"
             style={{
-              background: `linear-gradient(135deg, ${accentColor} 0%, #1F2925 100%)`,
+              background: `linear-gradient(135deg, ${accentColor} 0%, #18221E 100%)`,
             }}
           >
-            {/* Destellos decorativos suaves */}
             <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-28 left-10 h-72 w-72 rounded-full bg-terracotta-500/20 blur-3xl" />
 
@@ -382,33 +388,48 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
               <div className="md:col-span-7">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-bold tracking-wide text-white backdrop-blur-sm">
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                  {tagline || 'Nutrición Real · Bienestar para tu Mascota'}
+                  {currentSlide.badge}
                 </span>
 
                 <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-                  {resolvedTitle}
+                  {currentSlide.title}
                 </h1>
 
                 <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">
-                  {resolvedSubtitle}
+                  {currentSlide.subtitle}
                 </p>
 
                 <div className="mt-6 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={scrollToCatalog}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-white px-6 py-3.5 text-sm font-extrabold text-ink shadow-lg transition duration-300 hover:-translate-y-0.5 hover:bg-oat"
-                  >
-                    Explorar catálogo
-                    <ArrowDownRight className="h-4 w-4 text-sage-700" />
-                  </button>
+                  {currentSlide.ctaAction === 'offers' ? (
+                    <Link
+                      to="/ofertas"
+                      className="inline-flex items-center gap-2 rounded-2xl bg-white px-6 py-3.5 text-sm font-extrabold text-ink shadow-lg transition duration-300 hover:-translate-y-0.5 hover:bg-oat"
+                    >
+                      <Flame className="h-4 w-4 text-terracotta-600" />
+                      {currentSlide.ctaLabel}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentSlide.ctaAction === 'featured') {
+                          setOnlyFeaturedLocal(true);
+                        }
+                        scrollToCatalog();
+                      }}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-white px-6 py-3.5 text-sm font-extrabold text-ink shadow-lg transition duration-300 hover:-translate-y-0.5 hover:bg-oat"
+                    >
+                      {currentSlide.ctaLabel}
+                      <ArrowDownRight className="h-4 w-4 text-sage-700" />
+                    </button>
+                  )}
 
                   <Link
                     to="/ofertas"
                     className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-5 py-3.5 text-sm font-bold text-white shadow-lg transition duration-300 hover:-translate-y-0.5 hover:bg-terracotta-600"
                   >
                     <Flame className="h-4 w-4" />
-                    Ver Ofertas / Packs
+                    Ofertas / Packs
                   </Link>
 
                   <a
@@ -424,14 +445,49 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
                   </a>
                 </div>
 
-                <div className="mt-7 grid grid-cols-3 gap-3 border-t border-white/15 pt-5 text-xs text-white/85 sm:max-w-lg">
+                {/* Controles del Carrusel */}
+                <div className="mt-6 flex items-center gap-3">
+                  <button
+                    type="button"
+                    aria-label="Banner anterior"
+                    onClick={() =>
+                      setActiveSlide((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                    }
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition hover:bg-white/25"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {heroSlides.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        aria-label={`Ir al banner ${idx + 1}`}
+                        onClick={() => setActiveSlide(idx)}
+                        className={`h-2 rounded-full transition-all ${
+                          activeSlide === idx ? 'w-7 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Banner siguiente"
+                    onClick={() => setActiveSlide((prev) => (prev + 1) % heroSlides.length)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition hover:bg-white/25"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-6 grid grid-cols-3 gap-3 border-t border-white/15 pt-5 text-xs text-white/85 sm:max-w-lg">
                   <div>
                     <strong className="block text-lg font-extrabold text-white sm:text-xl">
                       {products.length > 0 ? `+${products.length}` : '100%'}
                     </strong>
                     <span>Productos activos</span>
                   </div>
-                <div>
+                  <div>
                     <strong className="block text-lg font-extrabold text-white sm:text-xl">
                       {(() => {
                         const maxDiscount = Math.max(
@@ -454,16 +510,13 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
                 </div>
               </div>
 
-              {/* Composición fotográfica interactiva con tarjetas flotantes */}
               <div className="relative md:col-span-5">
                 <div className="group relative mx-auto max-w-md overflow-hidden rounded-3xl border-4 border-white/25 bg-white/10 shadow-2xl">
                   <img
-                    src={activeHeroSrc}
+                    src={currentSlide.imageUrl}
                     alt={`Mascotas felices - ${storeName}`}
-                    onError={() => {
-                      if (activeHeroSrc !== FALLBACK_PET_IMAGE) {
-                        setActiveHeroSrc(FALLBACK_PET_IMAGE);
-                      }
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = FALLBACK_PET_IMAGE;
                     }}
                     className="h-64 w-full object-cover transition duration-700 ease-out group-hover:scale-105 sm:h-80 md:h-[370px]"
                   />
@@ -486,12 +539,11 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
                       </div>
                     </div>
                     <span className="rounded-full bg-sage-100 px-2.5 py-1 text-[11px] font-extrabold text-sage-800">
-                      Envío Chile
+                      {currentSlide.highlightTag}
                     </span>
                   </div>
                 </div>
 
-                {/* Insignia flotante superior */}
                 <div className="mt-3 flex items-center justify-center gap-2 sm:absolute sm:-left-4 sm:top-5 sm:mt-0 sm:justify-start">
                   <div className="flex items-center gap-2 rounded-2xl border border-sage-200 bg-white px-3.5 py-2 text-ink shadow-xl transition duration-300 hover:-translate-y-0.5">
                     <ShieldCheck className="h-4 w-4 text-sage-600" />
@@ -541,61 +593,90 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
             </section>
           )}
 
-          {/* Vitrina Fotográfica Interactiva por Mascota / Necesidad */}
+          {/* Nuestros Productos - Categorías Circulares */}
           <section className="mx-auto max-w-7xl px-4 pt-10 pb-4 sm:px-6 lg:px-8">
             <RevealOnScroll>
-              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-                <div>
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-sage-700">
-                    Explora por categoría
-                  </span>
-                  <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-                    ¿Para quién buscas hoy?
-                  </h2>
-                </div>
-                <p className="text-xs text-ink/65 sm:text-sm">
-                  Toca una tarjeta para filtrar el catálogo al instante
+              <div className="text-center">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-sage-700">
+                  Explora por categoría
+                </span>
+                <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                  Nuestros Productos
+                </h2>
+                <p className="mx-auto mt-1 max-w-lg text-xs text-ink/65 sm:text-sm">
+                  Selecciona una categoría para filtrar todo el catálogo disponible
                 </p>
               </div>
             </RevealOnScroll>
 
-            <div className="mt-6 grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
-              {SHOWCASE_CARDS.map((card, index) => (
-                <RevealOnScroll key={card.id} delayMs={index * 90}>
-                  <button
-                    type="button"
-                    onClick={() => handleShowcaseClick(card)}
-                    className="group relative flex h-48 w-full flex-col justify-end overflow-hidden rounded-3xl border border-sage-200/80 bg-ink text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:h-64"
-                  >
-                    <img
-                      src={card.imageUrl}
-                      alt={card.title}
-                      loading="lazy"
-                      className="absolute inset-0 h-full w-full object-cover transition duration-700 ease-out group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent transition duration-300 group-hover:from-black/90" />
-
-                    <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-ink backdrop-blur-sm sm:text-xs">
-                      {card.badge}
-                    </span>
-
-                    <div className="relative z-10 p-3.5 text-white sm:p-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-base font-extrabold tracking-tight sm:text-xl">
-                          {card.title}
-                        </h3>
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 backdrop-blur-sm transition duration-300 group-hover:bg-white group-hover:text-ink">
-                          <ArrowDownRight className="h-4 w-4" />
+            {categories.length > 0 ? (
+              <div className="mt-7 flex flex-wrap items-start justify-center gap-6 sm:gap-10">
+                {categories.map((cat, idx) => {
+                  const isSelected = selectedCategoryId === cat.id;
+                  const imgUrl = getCategoryImage(cat.name, idx);
+                  return (
+                    <RevealOnScroll key={cat.id} delayMs={idx * 70}>
+                      <button
+                        type="button"
+                        onClick={() => handleCategoryCircleClick(cat.id)}
+                        className="group flex w-32 flex-col items-center text-center sm:w-40"
+                      >
+                        <div
+                          className={`relative h-28 w-28 overflow-hidden rounded-full border-4 bg-white shadow-md transition duration-300 group-hover:-translate-y-1.5 group-hover:shadow-xl sm:h-36 sm:w-36 ${
+                            isSelected ? 'border-sage-600 ring-4 ring-sage-200' : 'border-white'
+                          }`}
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={cat.name}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
+                          />
+                        </div>
+                        <span className="mt-3 text-sm font-extrabold text-ink transition group-hover:text-sage-700 sm:text-base">
+                          {cat.name}
                         </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-white/80 sm:text-xs">
-                        {card.subtitle}
-                      </p>
-                    </div>
-                  </button>
-                </RevealOnScroll>
-              ))}
-            </div>
+                        {cat.description && (
+                          <span className="mt-0.5 line-clamp-1 text-[11px] text-ink/55">
+                            {cat.description}
+                          </span>
+                        )}
+                      </button>
+                    </RevealOnScroll>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-7 flex flex-wrap items-start justify-center gap-6 sm:gap-10">
+                {CATEGORY_VISUAL_PRESETS.slice(0, 4).map((preset, idx) => {
+                  const label = idx === 0 ? 'Perros' : idx === 1 ? 'Gatos' : idx === 2 ? 'Snacks' : 'Aseo Hogar';
+                  return (
+                    <RevealOnScroll key={label} delayMs={idx * 70}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSearchQuery(preset.keywords[0]);
+                          scrollToCatalog();
+                        }}
+                        className="group flex w-32 flex-col items-center text-center sm:w-40"
+                      >
+                        <div className="relative h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-white shadow-md transition duration-300 group-hover:-translate-y-1.5 group-hover:shadow-xl sm:h-36 sm:w-36">
+                          <img
+                            src={preset.imageUrl}
+                            alt={label}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
+                          />
+                        </div>
+                        <span className="mt-3 text-sm font-extrabold text-ink transition group-hover:text-sage-700 sm:text-base">
+                          {label}
+                        </span>
+                      </button>
+                    </RevealOnScroll>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Beneficios */}
@@ -785,22 +866,43 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
               </select>
 
               {mode !== 'offers' && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyOffersLocal((prev) => !prev)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-                    onlyOffersLocal
-                      ? 'border-terracotta-500 bg-terracotta-500 text-white'
-                      : 'border-sage-200 bg-oat text-ink hover:border-terracotta-400'
-                  }`}
-                >
-                  <Package className="h-3.5 w-3.5" />
-                  Solo Ofertas / Sacos
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyOffersLocal((prev) => !prev)}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                      onlyOffersLocal
+                        ? 'border-terracotta-500 bg-terracotta-500 text-white'
+                        : 'border-sage-200 bg-oat text-ink hover:border-terracotta-400'
+                    }`}
+                  >
+                    <Package className="h-3.5 w-3.5" />
+                    Ofertas / Sacos
+                  </button>
+                  {featuredProducts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyFeaturedLocal((prev) => !prev)}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                        onlyFeaturedLocal
+                          ? 'border-amber-500 bg-amber-500 text-white'
+                          : 'border-sage-200 bg-oat text-ink hover:border-amber-400'
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Destacados
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
-            {(search || selectedBrand || selectedCategoryId || (mode !== 'offers' && onlyOffersLocal)) && (
+            {(search ||
+              selectedBrand ||
+              selectedCategoryId ||
+              selectedTagIds.length > 0 ||
+              onlyFeaturedLocal ||
+              (mode !== 'offers' && onlyOffersLocal)) && (
               <button
                 type="button"
                 onClick={clearFilters}
@@ -825,7 +927,7 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
               }`}
             >
               Todas las categorías
-         </button>
+            </button>
             {categories.map((cat) => {
               const active = selectedCategoryId === cat.id;
               return (
@@ -930,18 +1032,19 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
               {(search ||
-              selectedBrand ||
-              selectedCategoryId ||
-              selectedTagIds.length > 0 ||
-              (mode !== 'offers' && onlyOffersLocal)) && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-xs font-bold text-terracotta-600 underline hover:text-terracotta-500"
-              >
-                Limpiar filtros
-              </button>
-            )}
+                selectedBrand ||
+                selectedCategoryId ||
+                selectedTagIds.length > 0 ||
+                onlyFeaturedLocal ||
+                (mode !== 'offers' && onlyOffersLocal)) && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-bold text-terracotta-600 underline hover:text-terracotta-500"
+                >
+                  Limpiar filtros
+                </button>
+              )}
               {mode === 'offers' && (
                 <Link
                   to="/catalogo"
