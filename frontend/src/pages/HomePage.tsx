@@ -171,6 +171,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const [catalogTags, setCatalogTags] = useState<CatalogTagItem[]>([]);
 const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [onlyOffersLocal, setOnlyOffersLocal] = useState<boolean>(mode === 'offers');
+  const [onlyFeaturedLocal, setOnlyFeaturedLocal] = useState<boolean>(false);
   const [activeHeroSrc, setActiveHeroSrc] = useState<string>(
     heroImageUrl?.trim() || DEFAULT_HERO_PET_IMAGE
   );
@@ -266,6 +267,11 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
     return Array.from(map.entries());
   }, [products, catalogTags, selectedCategoryId]);
 
+  const featuredProducts = useMemo(
+    () => products.filter((p) => p.featured),
+    [products]
+  );
+
   const displayedProducts = useMemo(() => {
     let list = products;
     if (selectedCategoryId) {
@@ -273,6 +279,9 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
     }
     if (selectedBrand) {
       list = list.filter((p) => p.brand === selectedBrand);
+    }
+    if (onlyFeaturedLocal) {
+      list = list.filter((p) => p.featured);
     }
     if (selectedTagIds.length > 0) {
       list = list.filter((p) => {
@@ -284,9 +293,11 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
       list = [...list]
         .filter(isOfferOrBulkPack)
         .sort((a, b) => getOfferScore(b) - getOfferScore(a));
+    } else {
+      list = [...list].sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
     }
     return list;
-  }, [products, selectedCategoryId, selectedBrand, selectedTagIds, showOffersOnly]);
+  }, [products, selectedCategoryId, selectedBrand, onlyFeaturedLocal, selectedTagIds, showOffersOnly]);
 
   const updateSearchQuery = (value: string) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -307,6 +318,7 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
     setSelectedBrand('');
     setSelectedCategoryId('');
     setSelectedTagIds([]);
+    setOnlyFeaturedLocal(false);
     if (mode !== 'offers') {
       setOnlyOffersLocal(false);
     }
@@ -491,6 +503,43 @@ const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
               </div>
             </div>
           </section>
+
+          {/* Vitrina de Productos Destacados */}
+          {featuredProducts.length > 0 && (
+            <section className="mx-auto max-w-7xl px-4 pt-10 pb-2 sm:px-6 lg:px-8">
+              <RevealOnScroll>
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-0.5 text-xs font-extrabold uppercase tracking-wider text-amber-800">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                      Selección Recomendada
+                    </span>
+                    <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                      Productos Destacados
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlyFeaturedLocal(true);
+                      scrollToCatalog();
+                    }}
+                    className="text-xs font-extrabold text-sage-700 underline hover:text-sage-900 sm:text-sm"
+                  >
+                    Ver todos los destacados ({featuredProducts.length})
+                  </button>
+                </div>
+              </RevealOnScroll>
+
+              <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {featuredProducts.slice(0, 8).map((product, idx) => (
+                  <RevealOnScroll key={product.id} delayMs={Math.min(idx * 60, 240)}>
+                    <ProductCard product={product} />
+                  </RevealOnScroll>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Vitrina Fotográfica Interactiva por Mascota / Necesidad */}
           <section className="mx-auto max-w-7xl px-4 pt-10 pb-4 sm:px-6 lg:px-8">
