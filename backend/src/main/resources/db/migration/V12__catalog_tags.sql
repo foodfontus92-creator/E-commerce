@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS catalog_tags (
+CREATE TABLE IF NOT EXISTS catalog_tags (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     group_name VARCHAR(80) NOT NULL,
