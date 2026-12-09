@@ -18,6 +18,7 @@ import {
   DELIVERY_STATUS_LABEL,
   ORDER_STATUS_LABEL,
   PAYMENT_STATUS_LABEL,
+  buildOrderTrackingPath,
   formatClp,
   formatWeight,
   isValidChileanWhatsapp,
@@ -428,7 +429,7 @@ export function AccountPage() {
                         {reorderingOrderId === order.id ? 'Agregando...' : 'Volver a pedir'}
                       </button>
                       <Link
-                        to={`/seguimiento/${order.orderNumber}`}
+                        to={buildOrderTrackingPath(order.orderNumber, order.trackingToken)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-sage-600"
                       >
                         <Truck className="h-3.5 w-3.5" />

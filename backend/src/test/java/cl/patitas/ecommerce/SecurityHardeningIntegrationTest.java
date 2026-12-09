@@ -1443,9 +1443,95 @@ class SecurityHardeningIntegrationTest {
             .andExpect(status().isConflict());
 
         // Historial de cierres
-        mockMvc.perform(get("/api/v1/admin/cash-closures").cookie(adminCookies))
+        MvcResult listRes = mockMvc.perform(get("/api/v1/admin/cash-closures").cookie(adminCookies))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
-            .andExpect(jsonPath("$[0].notes").value("Cuadratura Transbank OK"));
+            .andExpect(jsonPath("$[0].notes").value("Cuadratura Transbank OK"))
+            .andReturn();
+        String closureId = objectMapper.readTree(listRes.getResponse().getContentAsString()).get(0).get("id").asText();
+
+        // Operador bloqueado (403) para reabrir cierre
+        mockMvc.perform(delete("/api/v1/admin/cash-closures/" + closureId).cookie(operatorCookies))
+            .andExpect(status().isForbidden());
+
+        // Admin reabre/anula cierre -> 204 No Content + CASH_CLOSURE_REOPENED en audit_logs
+        mockMvc.perform(delete("/api/v1/admin/cash-closures/" + closureId).cookie(adminCookies))
+            .andExpect(status().isNoContent());
+
+        assertThat(auditLogRepository.findTop100ByActionOrderByTimestampDesc("CASH_CLOSURE_REOPENED"))
+            .isNotEmpty();
+
+        // Queda habilitado para volver a registrar el cierre del mismo día -> 201 Created
+        mockMvc.perform(post("/api/v1/admin/cash-closures")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closureDate\":\"%s\",\"notes\":\"Cierre corregido\"}".formatted(orderLocalDate)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.notes").value("Cierre corregido"));
+    }
+
+    @Test
+    void enforcesTrackingTokenAndRedactsDriverPiiOnPublicTracking() throws Exception {
+        Cookie[] cookiesA = loginCookies("a@test.cl", "ClienteStrong2026!");
+        Cookie[] cookiesB = loginCookies("b@test.cl", "ClienteStrong2026!");
+        Cookie[] adminCookies = loginCookies("adminsec@test.cl", "AdminStrong2026!");
+
+        MvcResult res = mockMvc.perform(post("/api/v1/orders")
+                .cookie(cookiesA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerName": "Cliente Tracking",
+                      "customerEmail": "a@test.cl",
+                      "customerWhatsapp": "+56911112222",
+                      "deliveryType": "DELIVERY",
+                      "shippingAddress": "Providencia 1234",
+                      "commune": "Providencia",
+                      "scheduledDeliveryDate": "2026-05-06",
+                      "paymentMethod": "CASH_ON_DELIVERY",
+                      "items": [{ "variantId": "%s", "quantity": 1, "isSubscription": false }]
+                    }
+                    """.formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        JsonNode created = objectMapper.readTree(res.getResponse().getContentAsString());
+        String orderId = created.get("id").asText();
+        String orderNumber = created.get("orderNumber").asText();
+        String trackingToken = created.get("trackingToken").asText();
+        assertThat(trackingToken).isNotBlank();
+
+        // Asignar repartidor
+        mockMvc.perform(patch("/api/v1/admin/orders/" + orderId + "/delivery")
+                .cookie(adminCookies)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deliveryStatus\":\"OUT_FOR_DELIVERY\",\"driverName\":\"Pedro Soto\",\"driverPhone\":\"+56955554444\"}"))
+            .andExpect(status().isOk());
+
+        // Anónimo sin token o con token inválido -> 404
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber)
+                .param("token", UUID.randomUUID().toString()))
+            .andExpect(status().isNotFound());
+
+        // Otro cliente autenticado sin token -> 404
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber).cookie(cookiesB))
+            .andExpect(status().isNotFound());
+
+        // Dueño autenticado sin token -> 200 con datos completos del repartidor
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber).cookie(cookiesA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.driverName").value("Pedro Soto"))
+            .andExpect(jsonPath("$.driverPhone").value("+56955554444"));
+
+        // Anónimo con trackingToken válido -> 200 solo primer nombre, sin teléfono
+        MvcResult anonRes = mockMvc.perform(get("/api/v1/orders/track/" + orderNumber)
+                .param("token", trackingToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.driverName").value("Pedro"))
+            .andReturn();
+        assertThat(objectMapper.readTree(anonRes.getResponse().getContentAsString()).get("driverPhone").isNull())
+            .isTrue();
     }
 }

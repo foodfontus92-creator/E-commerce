@@ -129,6 +129,7 @@ export function AdminPage() {
   const [loadingSummary, setLoadingSummary] = useState<boolean>(false);
   const [closureNotes, setClosureNotes] = useState<string>('');
   const [creatingClosure, setCreatingClosure] = useState<boolean>(false);
+  const [reopeningClosureId, setReopeningClosureId] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
@@ -485,6 +486,25 @@ export function AdminPage() {
       setError(extractErrorMessage(err, 'No se pudo registrar el cierre de caja.'));
     } finally {
       setCreatingClosure(false);
+    }
+  };
+
+  const handleReopenCashClosure = async (closure: CashClosureItem) => {
+    const confirmed = window.confirm(
+      `¿Reabrir el cierre de caja del ${closure.closureDate}? Se eliminará el cierre registrado para poder emitirlo nuevamente con los datos actualizados.`
+    );
+    if (!confirmed) return;
+
+    setError(null);
+    setReopeningClosureId(closure.id);
+    try {
+      await api.delete(`/admin/cash-closures/${closure.id}`);
+      notify(`Cierre de caja del ${closure.closureDate} reabierto. Ya puedes volver a cerrarlo.`);
+      await loadDashboardAnalytics(summaryPeriod, summaryDate);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo reabrir el cierre de caja.'));
+    } finally {
+      setReopeningClosureId(null);
     }
   };
 
@@ -1110,14 +1130,27 @@ export function AdminPage() {
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleExportCashClosuresCsv}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Exportar CSV
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {existingClosure && (
+                          <button
+                            type="button"
+                            disabled={reopeningClosureId === existingClosure.id}
+                            onClick={() => void handleReopenCashClosure(existingClosure)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {reopeningClosureId === existingClosure.id ? 'Reabriendo...' : 'Reabrir día'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleExportCashClosuresCsv}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Exportar CSV
+                        </button>
+                      </div>
                     </div>
 
                     <div className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -1220,7 +1253,8 @@ export function AdminPage() {
                                 <th className="py-2 pr-3">Devoluciones</th>
                                 <th className="py-2 pr-3">Neto</th>
                                 <th className="py-2 pr-3">Cerrado por</th>
-                                <th className="py-2">Observaciones</th>
+                                <th className="py-2 pr-3">Observaciones</th>
+                                <th className="py-2 text-right">Acciones</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -1238,7 +1272,18 @@ export function AdminPage() {
                                     {formatClp(c.netTotal)}
                                   </td>
                                   <td className="py-2.5 pr-3 text-slate-500">{c.closedByEmail ?? '—'}</td>
-                                  <td className="py-2.5 text-slate-500">{c.notes || '—'}</td>
+                                  <td className="py-2.5 pr-3 text-slate-500">{c.notes || '—'}</td>
+                                  <td className="py-2.5 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      disabled={reopeningClosureId === c.id}
+                                      onClick={() => void handleReopenCashClosure(c)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                                    >
+                                      <RotateCcw className="h-3 w-3" />
+                                      {reopeningClosureId === c.id ? 'Reabriendo...' : 'Reabrir día'}
+                                    </button>
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>

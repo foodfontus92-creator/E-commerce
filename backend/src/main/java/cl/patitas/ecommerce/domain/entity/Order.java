@@ -108,6 +108,9 @@ public class Order {
     @Column(name = "delivery_token", length = 64, unique = true)
     private String deliveryToken;
 
+    @Column(name = "tracking_token", nullable = false, unique = true)
+    private UUID trackingToken;
+
     @Column(name = "delivered_at")
     private OffsetDateTime deliveredAt;
 
@@ -152,6 +155,9 @@ public class Order {
         }
         if (deliveryToken == null || deliveryToken.isBlank()) {
             deliveryToken = generateSecureDeliveryToken();
+        }
+        if (trackingToken == null) {
+            trackingToken = UUID.randomUUID();
         }
     }
 
@@ -244,6 +250,9 @@ public class Order {
 
     public String getDeliveryToken() { return deliveryToken; }
     public void setDeliveryToken(String deliveryToken) { this.deliveryToken = deliveryToken; }
+
+    public UUID getTrackingToken() { return trackingToken; }
+    public void setTrackingToken(UUID trackingToken) { this.trackingToken = trackingToken; }
 
     public OffsetDateTime getDeliveredAt() { return deliveredAt; }
     public void setDeliveredAt(OffsetDateTime deliveredAt) { this.deliveredAt = deliveredAt; }

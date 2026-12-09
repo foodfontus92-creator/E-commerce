@@ -114,6 +114,13 @@ public class AdminController {
         return ResponseEntity.ok(adminDispatchService.listCashClosures());
     }
 
+    @DeleteMapping("/cash-closures/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> reopenCashClosure(@PathVariable UUID id) {
+        adminDispatchService.reopenCashClosure(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/orders/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<OrderResponse> updateOrderStatus(

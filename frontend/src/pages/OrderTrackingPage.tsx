@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Clock,
+  Lock,
+  MessageCircle,
   PackageCheck,
   Phone,
   Truck,
@@ -13,25 +15,41 @@ import {
   DELIVERY_STATUS_LABEL,
   DELIVERY_STATUS_STEPS,
   ORDER_STATUS_LABEL,
+  buildOrderTrackingAbsoluteUrl,
   formatClp,
   formatWeight,
 } from '../lib/format';
 import { useAuthStore } from '../store/useAuthStore';
+import { useTenantStore } from '../store/useTenantStore';
 import type { PublicOrderTrackingResponse } from '../types/api';
 
 export function OrderTrackingPage() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get('token')?.trim() || '';
   const user = useAuthStore((s) => s.user);
+  const initialized = useAuthStore((s) => s.initialized);
+  const storeName = useTenantStore((s) => s.name) || 'Tienda Online';
   const isCustomer = user?.role === 'ROLE_CUSTOMER';
   const [tracking, setTracking] = useState<PublicOrderTrackingResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const missingCredentials = initialized && !token && !user;
 
   useEffect(() => {
-    if (!orderNumber) return;
+    if (!orderNumber || !initialized) return;
+    if (!token && !user) {
+      setLoading(false);
+      setError(null);
+      setTracking(null);
+      return;
+    }
+
     setLoading(true);
     api
-      .get<PublicOrderTrackingResponse>(`/orders/track/${encodeURIComponent(orderNumber)}`)
+      .get<PublicOrderTrackingResponse>(`/orders/track/${encodeURIComponent(orderNumber)}`, {
+        params: token ? { token } : undefined,
+      })
       .then((res) => {
         setTracking(res.data);
         setError(null);
@@ -40,9 +58,9 @@ export function OrderTrackingPage() {
         setError(extractErrorMessage(err, 'No pudimos encontrar el seguimiento de este pedido.'));
       })
       .finally(() => setLoading(false));
-  }, [orderNumber]);
+  }, [orderNumber, token, user, initialized]);
 
-  if (loading) {
+  if (!initialized || loading) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center text-sm text-ink/60">
         Consultando estado de despacho en tiempo real...
@@ -50,16 +68,44 @@ export function OrderTrackingPage() {
     );
   }
 
-  if (error || !tracking) {
+  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(
+    `/seguimiento/${orderNumber ?? ''}`
+  )}`;
+
+  if (missingCredentials || error || !tracking) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p className="text-base font-bold text-red-600">{error ?? 'Pedido no encontrado.'}</p>
-        <Link
-          to={isCustomer ? '/account' : '/'}
-          className="mt-4 inline-block text-sm font-bold text-sage-600 underline"
-        >
-          {isCustomer ? 'Volver a Mis Pedidos' : 'Volver a la tienda'}
-        </Link>
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <div className="rounded-3xl border border-sage-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sage-50 text-sage-700">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-lg font-extrabold text-ink">
+            {missingCredentials
+              ? 'Seguimiento protegido por privacidad'
+              : 'No se pudo cargar el seguimiento'}
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-ink/70">
+            {missingCredentials
+              ? 'Para proteger tus datos y los del repartidor, accede usando el enlace con token enviado tras tu compra o inicia sesión en tu cuenta.'
+              : error ?? 'Pedido no encontrado o enlace de seguimiento inválido.'}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            {!user && (
+              <Link
+                to={loginRedirectUrl}
+                className="rounded-2xl bg-sage-500 px-5 py-2.5 text-xs font-extrabold text-white transition hover:bg-sage-600"
+              >
+                Iniciar sesión para ver mi pedido
+              </Link>
+            )}
+            <Link
+              to={isCustomer ? '/account' : '/'}
+              className="rounded-2xl border border-sage-200 px-5 py-2.5 text-xs font-bold text-ink hover:bg-oat"
+            >
+              {isCustomer ? 'Volver a Mis Pedidos' : 'Volver a la tienda'}
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -179,7 +225,23 @@ export function OrderTrackingPage() {
           </div>
         </div>
 
-        <div className="mt-6 flex justify-center">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          {token && (
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `Sigue el estado de mi pedido ${tracking.orderNumber} en ${storeName}: ${buildOrderTrackingAbsoluteUrl(
+                  tracking.orderNumber,
+                  token
+                )}`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white transition hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Compartir seguimiento por WhatsApp
+            </a>
+          )}
           <Link
             to={isCustomer ? '/account' : '/'}
             className="rounded-2xl border border-sage-200 px-5 py-2.5 text-xs font-bold text-ink hover:bg-oat"

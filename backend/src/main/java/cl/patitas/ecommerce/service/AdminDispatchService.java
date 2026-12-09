@@ -508,6 +508,27 @@ public class AdminDispatchService {
             .toList();
     }
 
+    @Transactional
+    public void reopenCashClosure(UUID closureId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        CashClosure closure = cashClosureRepository.findByIdAndTenantId(closureId, tenantId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cierre de caja no encontrado."));
+
+        String closureDateStr = closure.getClosureDate().toString();
+        String details = "Cierre reabierto (net=" + closure.getNetTotal() + "; orders=" + closure.getOrdersCount() + ")";
+        cashClosureRepository.delete(closure);
+
+        auditLogService.recordCurrentRequest(
+            tenantId,
+            resolveCurrentActorEmail(),
+            "CASH_CLOSURE_REOPENED",
+            "CASH_CLOSURE",
+            closureDateStr,
+            details
+        );
+    }
+
     private CashClosureResponse toCashClosureResponse(CashClosure c) {
         return new CashClosureResponse(
             c.getId(),

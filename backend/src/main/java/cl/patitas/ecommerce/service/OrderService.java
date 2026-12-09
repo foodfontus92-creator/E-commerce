@@ -26,6 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -275,11 +277,30 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public PublicOrderTrackingResponse getPublicTracking(String orderNumber) {
+    public PublicOrderTrackingResponse getPublicTracking(String orderNumber, String token, SecurityUser currentUser) {
         Long tenantId = TenantContext.requireTenantId();
         Order order = orderRepository.findByTenantIdAndOrderNumber(tenantId, orderNumber)
             .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + orderNumber));
-        return dtoMapper.toPublicTracking(order);
+
+        boolean isAuthorizedSession = currentUser != null
+            && tenantId.equals(currentUser.getTenantId())
+            && (currentUser.getRole() == Role.ROLE_ADMIN
+                || currentUser.getRole() == Role.ROLE_OPERATOR
+                || (order.getUser() != null && order.getUser().getId().equals(currentUser.getId())));
+
+        if (!isAuthorizedSession) {
+            UUID expectedToken = order.getTrackingToken();
+            if (token == null || token.isBlank() || expectedToken == null) {
+                throw new ResourceNotFoundException("Pedido no encontrado.");
+            }
+            byte[] providedBytes = token.trim().getBytes(StandardCharsets.UTF_8);
+            byte[] expectedBytes = expectedToken.toString().getBytes(StandardCharsets.UTF_8);
+            if (!MessageDigest.isEqual(providedBytes, expectedBytes)) {
+                throw new ResourceNotFoundException("Pedido no encontrado.");
+            }
+        }
+
+        return dtoMapper.toPublicTracking(order, isAuthorizedSession);
     }
 
     @Transactional(readOnly = true)

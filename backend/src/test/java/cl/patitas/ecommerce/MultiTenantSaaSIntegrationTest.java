@@ -579,10 +579,12 @@ class MultiTenantSaaSIntegrationTest {
             .andReturn();
 
         String createdJson = createdRes.getResponse().getContentAsString();
-        String orderId = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
-            .readTree(createdJson).get("id").asText();
-        String orderNumber = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
-            .readTree(createdJson).get("orderNumber").asText();
+        com.fasterxml.jackson.databind.JsonNode createdNode =
+            com.fasterxml.jackson.databind.json.JsonMapper.builder().build().readTree(createdJson);
+        String orderId = createdNode.get("id").asText();
+        String orderNumber = createdNode.get("orderNumber").asText();
+        String trackingToken = createdNode.get("trackingToken").asText();
+        assertThat(trackingToken).isNotBlank();
 
         // Login SuperAdmin y Admin del tenant
         MvcResult superLogin = mockMvc.perform(post("/api/v1/auth/login")
@@ -638,13 +640,30 @@ class MultiTenantSaaSIntegrationTest {
             .andExpect(jsonPath("$.driverName").value("Juan Pérez"))
             .andExpect(jsonPath("$.driverPhone").value("+56977771111"));
 
+        // Sin token ni sesión -> 404 Not Found
         mockMvc.perform(get("/api/v1/orders/track/" + orderNumber))
+            .andExpect(status().isNotFound());
+
+        // Con trackingToken público válido -> 200 OK sin apellido ni teléfono del repartidor
+        MvcResult publicTrackRes = mockMvc.perform(get("/api/v1/orders/track/" + orderNumber)
+                .param("token", trackingToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.orderNumber").value(orderNumber))
             .andExpect(jsonPath("$.deliveryStatus").value("OUT_FOR_DELIVERY"))
+            .andExpect(jsonPath("$.driverName").value("Juan"))
+            .andExpect(jsonPath("$.deliveryNotes").value("Portón azul, llamar al llegar"))
+            .andReturn();
+        com.fasterxml.jackson.databind.JsonNode publicTrackNode =
+            com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(publicTrackRes.getResponse().getContentAsString());
+        assertThat(publicTrackNode.get("driverPhone").isNull()).isTrue();
+
+        // Con sesión autorizada (Admin) sin token -> 200 OK con datos completos del repartidor
+        mockMvc.perform(get("/api/v1/orders/track/" + orderNumber)
+                .cookie(adminCookie))
+            .andExpect(status().isOk())
             .andExpect(jsonPath("$.driverName").value("Juan Pérez"))
-            .andExpect(jsonPath("$.driverPhone").value("+56977771111"))
-            .andExpect(jsonPath("$.deliveryNotes").value("Portón azul, llamar al llegar"));
+            .andExpect(jsonPath("$.driverPhone").value("+56977771111"));
 
         // 5. Admin de tienda consulta y actualiza datos/contacto de su tienda
         mockMvc.perform(get("/api/v1/admin/store-settings").cookie(adminCookie))

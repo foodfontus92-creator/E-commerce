@@ -210,6 +210,26 @@ export function isValidChileanWhatsapp(phone: string): boolean {
   return /^\+569\d{8}$/.test(phone.trim());
 }
 
+export function buildOrderTrackingPath(
+  orderNumber: string,
+  trackingToken?: string | null
+): string {
+  const basePath = `/seguimiento/${encodeURIComponent(orderNumber)}`;
+  const cleanToken = trackingToken?.trim();
+  return cleanToken ? `${basePath}?token=${encodeURIComponent(cleanToken)}` : basePath;
+}
+
+export function buildOrderTrackingAbsoluteUrl(
+  orderNumber: string,
+  trackingToken?: string | null
+): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://tienda.fodtech.cl';
+  return `${origin}${buildOrderTrackingPath(orderNumber, trackingToken)}`;
+}
+
 export function buildWhatsappOrderUrl(order: OrderResponse): string {
   const deliveryLine =
     order.deliveryType === 'STORE_PICKUP'
@@ -242,6 +262,9 @@ export function buildWhatsappOrderUrl(order: OrderResponse): string {
     `*Fecha programada:* ${order.scheduledDeliveryDate} (${order.deliveryTimeWindow})`,
     `*Pago:* ${paymentLabel}`,
     `*Total:* ${formatClp(order.totalClp)}`,
+    ...(order.trackingToken
+      ? [`*Seguimiento:* ${buildOrderTrackingAbsoluteUrl(order.orderNumber, order.trackingToken)}`]
+      : []),
     '',
     `Cliente: ${order.customerName} (${order.customerWhatsapp})`,
   ].join('\n');

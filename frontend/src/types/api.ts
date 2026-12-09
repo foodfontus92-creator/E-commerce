@@ -142,6 +142,7 @@ export interface OrderResponse {
   driverPhone: string | null;
   deliveryNotes: string | null;
   deliveryToken: string | null;
+  trackingToken?: string | null;
   deliveredAt: string | null;
   deliveryConfirmedBy: string | null;
   returnReason?: string | null;

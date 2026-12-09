@@ -121,6 +121,7 @@ public final class OrderDtos {
         String driverPhone,
         String deliveryNotes,
         String deliveryToken,
+        UUID trackingToken,
         OffsetDateTime deliveredAt,
         String deliveryConfirmedBy,
         String returnReason,

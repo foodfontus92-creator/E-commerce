@@ -7,6 +7,7 @@ import {
   ORDER_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
+  buildOrderTrackingPath,
   formatClp,
   formatWeight,
 } from '../lib/format';
@@ -83,7 +84,7 @@ export function OrderReceiptPage() {
 
         <div className="flex items-center gap-2">
           <Link
-            to={`/seguimiento/${order.orderNumber}`}
+            to={buildOrderTrackingPath(order.orderNumber, order.trackingToken)}
             className="rounded-xl border border-sage-200 bg-white px-3.5 py-2 text-xs font-bold text-ink hover:bg-sand"
           >
             Seguimiento

@@ -68,7 +68,11 @@ public class OrderController {
     }
 
     @GetMapping("/track/{orderNumber}")
-    public ResponseEntity<PublicOrderTrackingResponse> getPublicTracking(@PathVariable String orderNumber) {
-        return ResponseEntity.ok(orderService.getPublicTracking(orderNumber));
+    public ResponseEntity<PublicOrderTrackingResponse> getPublicTracking(
+        @PathVariable String orderNumber,
+        @RequestParam(required = false) String token,
+        @AuthenticationPrincipal SecurityUser currentUser
+    ) {
+        return ResponseEntity.ok(orderService.getPublicTracking(orderNumber, token, currentUser));
     }
 }

@@ -17,6 +17,7 @@ import {
   ORDER_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
+  buildOrderTrackingPath,
   buildWhatsappOrderUrl,
   formatClp,
   formatWeight,
@@ -348,7 +349,7 @@ export function OrderConfirmationPage() {
               Seguimiento de Despacho · {DELIVERY_STATUS_LABEL[order.deliveryStatus ?? 'PENDING']}
             </span>
             <Link
-              to={`/seguimiento/${order.orderNumber}`}
+              to={buildOrderTrackingPath(order.orderNumber, order.trackingToken)}
               className="text-xs font-bold text-sage-700 underline"
             >
               Ver seguimiento de mi pedido →

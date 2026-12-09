@@ -120,6 +120,7 @@ public class DtoMapper {
             order.getDriverPhone(),
             order.getDeliveryNotes(),
             order.getDeliveryToken(),
+            order.getTrackingToken(),
             order.getDeliveredAt(),
             order.getDeliveryConfirmedBy(),
             order.getReturnReason(),
@@ -131,7 +132,7 @@ public class DtoMapper {
         );
     }
 
-    public PublicOrderTrackingResponse toPublicTracking(Order order) {
+    public PublicOrderTrackingResponse toPublicTracking(Order order, boolean includeSensitiveDriverDetails) {
         List<OrderItemResponse> itemDtos = order.getItems().stream()
             .map(item -> new OrderItemResponse(
                 item.getId(),
@@ -147,6 +148,11 @@ public class DtoMapper {
             ))
             .toList();
 
+        String publicDriverName = includeSensitiveDriverDetails
+            ? order.getDriverName()
+            : extractDriverFirstName(order.getDriverName());
+        String publicDriverPhone = includeSensitiveDriverDetails ? order.getDriverPhone() : null;
+
         return new PublicOrderTrackingResponse(
             order.getOrderNumber(),
             order.getOrderStatus(),
@@ -155,13 +161,25 @@ public class DtoMapper {
             order.getScheduledDeliveryDate(),
             order.getDeliveryTimeWindow(),
             order.getCommune(),
-            order.getDriverName(),
-            order.getDriverPhone(),
+            publicDriverName,
+            publicDriverPhone,
             order.getDeliveryNotes(),
             order.getTotalClp(),
             order.getCreatedAt(),
             itemDtos
         );
+    }
+
+    private String extractDriverFirstName(String fullName) {
+        if (fullName == null) {
+            return null;
+        }
+        String trimmed = fullName.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        int spaceIdx = trimmed.indexOf(' ');
+        return spaceIdx > 0 ? trimmed.substring(0, spaceIdx) : trimmed;
     }
 
     public SubscriptionResponse toSubscriptionResponse(Subscription sub) {
