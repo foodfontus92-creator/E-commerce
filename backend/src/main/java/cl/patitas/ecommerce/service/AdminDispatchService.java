@@ -1281,6 +1281,9 @@ public class AdminDispatchService {
         category.setDescription(request.description() != null && !request.description().isBlank()
             ? inputSanitizer.sanitizePlainText(request.description())
             : null);
+        category.setImageUrl(request.imageUrl() != null && !request.imageUrl().isBlank()
+            ? inputSanitizer.sanitizeSafeUrlOrReference(request.imageUrl())
+            : null);
         category.setActive(request.active());
 
         return dtoMapper.toCategoryResponse(categoryRepository.save(category));
@@ -1304,6 +1307,9 @@ public class AdminDispatchService {
         category.setSlug(cleanSlug);
         category.setDescription(request.description() != null && !request.description().isBlank()
             ? inputSanitizer.sanitizePlainText(request.description())
+            : null);
+        category.setImageUrl(request.imageUrl() != null && !request.imageUrl().isBlank()
+            ? inputSanitizer.sanitizeSafeUrlOrReference(request.imageUrl())
             : null);
         category.setActive(request.active());
 

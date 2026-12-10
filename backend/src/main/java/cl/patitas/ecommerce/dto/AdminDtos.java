@@ -144,6 +144,7 @@ public final class AdminDtos {
         String name,
         String slug,
         String description,
+        String imageUrl,
         boolean active
     ) {}
 
@@ -157,6 +158,8 @@ public final class AdminDtos {
 
         @Size(max = 500)
         String description,
+
+        String imageUrl,
 
         boolean active
     ) {}

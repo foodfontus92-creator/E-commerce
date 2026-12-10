@@ -227,6 +227,7 @@ public class DtoMapper {
             category.getName(),
             category.getSlug(),
             category.getDescription(),
+            category.getImageUrl(),
             category.isActive()
         );
     }

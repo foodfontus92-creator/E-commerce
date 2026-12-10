@@ -613,7 +613,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
               <div className="mt-7 flex flex-wrap items-start justify-center gap-6 sm:gap-10">
                 {categories.map((cat, idx) => {
                   const isSelected = selectedCategoryId === cat.id;
-                  const imgUrl = getCategoryImage(cat.name, idx);
+                  const imgUrl = cat.imageUrl?.trim() || getCategoryImage(cat.name, idx);
                   return (
                     <RevealOnScroll key={cat.id} delayMs={idx * 70}>
                       <button
