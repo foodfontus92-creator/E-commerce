@@ -2397,8 +2397,6 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
               </button>
             </form>
           )}
-        </>
-      )}
 
       {/* Modal: Editar Producto */}
       {editingProduct && (
