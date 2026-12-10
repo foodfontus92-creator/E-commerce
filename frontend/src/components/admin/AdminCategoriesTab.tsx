@@ -229,6 +229,19 @@ export function AdminCategoriesTab({
     }
   };
 
+  const handleDeleteTag = async (tag: CatalogTagItem) => {
+    if (!window.confirm(`¿Eliminar definitivamente la característica "${tag.name}"?`)) {
+      return;
+    }
+    try {
+      await api.delete(`/admin/tags/${tag.id}`);
+      onNotify(`Característica "${tag.name}" eliminada definitivamente.`);
+      await onReload();
+    } catch (err) {
+      onError(extractErrorMessage(err, 'No se pudo eliminar la característica.'));
+    }
+  };
+
   const handleSeedPresets = async () => {
     setSeedingPresets(true);
     let createdCount = 0;
@@ -659,6 +672,14 @@ export function AdminCategoriesTab({
                           className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-600 shadow-2xs hover:bg-slate-50"
                         >
                           {tag.active ? 'Ocultar' : 'Activar'}
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar característica"
+                          onClick={() => void handleDeleteTag(tag)}
+                          className="inline-flex items-center rounded-lg bg-red-50 p-1 text-red-600 hover:bg-red-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
                     ))}
