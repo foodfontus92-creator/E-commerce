@@ -1915,6 +1915,7 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                                 <Save className="h-3 w-3" />
                                 Guardar
                               </button>
+                          <button type="button" disabled={savingVariantId === v.id} onClick={() => void handleDeleteVariant(v)} title="Eliminar formato" className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"><Trash2 className="h-3 w-3" />Eliminar</button>
                             </div>
                           </div>
                         );
