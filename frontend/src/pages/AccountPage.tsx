@@ -40,7 +40,7 @@ import type {
   UpdateProfilePayload,
 } from '../types/api';
 
-type AccountTab = 'orders' | 'profile' | 'security';
+type AccountTab = 'orders' | 'subscriptions' | 'profile' | 'security';
 
 export function AccountPage() {
   const navigate = useNavigate();
@@ -184,6 +184,29 @@ export function AccountPage() {
     }
   };
 
+  const handleOrderSubscriptionNow = async (sub: SubscriptionResponse) => {
+    setError(null);
+    try {
+      const { data: catalog } = await api.get<Product[]>('/products');
+      for (const product of catalog) {
+        if (!product.active) continue;
+        const variant = product.variants.find((v) => v.id === sub.variantId);
+        if (variant) {
+          if (variant.stock <= 0) {
+            setError('Este formato no tiene stock disponible en este momento.');
+            return;
+          }
+          addItem(product, variant, true, 1);
+          setDrawerOpen(true);
+          showToast(`Agregado al carrito con descuento de suscripción: ${sub.productName}`);
+          return;
+        }
+      }
+      setError('No encontramos el producto activo en el catálogo actual.');
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No pudimos agregar la suscripción al carrito.'));
+    }
+  };
   const handleReorder = async (order: OrderResponse) => {
     setReorderingOrderId(order.id);
     setError(null);
@@ -280,6 +303,7 @@ export function AccountPage() {
         {(
           [
             { id: 'orders', label: 'Mis Compras y Seguimiento', icon: Package },
+            { id: 'subscriptions', label: `Suscripciones (${subscriptions.filter((s) => s.active).length})`, icon: RefreshCw },
             { id: 'profile', label: 'Datos y Dirección', icon: MapPin },
             { id: 'security', label: 'Cambiar Contraseña', icon: KeyRound },
           ] as const
@@ -316,9 +340,10 @@ export function AccountPage() {
         </div>
       )}
 
-      {/* TAB 1: Compras, Seguimiento en Vivo y Suscripciones */}
-      {tab === 'orders' && (
+      {/* TAB 1 y TAB SUSCRIPCIONES */}
+      {(tab === 'orders' || tab === 'subscriptions') && (
         <div className="mt-6 grid gap-8 lg:grid-cols-12">
+          {tab === 'orders' && (
           <section className="space-y-4 lg:col-span-7">
             <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
               <Package className="h-5 w-5 text-sage-600" />
@@ -443,7 +468,9 @@ export function AccountPage() {
             )}
           </section>
 
-          <section className="space-y-4 lg:col-span-5">
+          )}
+
+          <section className={tab === 'subscriptions' ? 'space-y-4 lg:col-span-12' : 'space-y-4 lg:col-span-5'}>
             <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink">
               <RefreshCw className="h-5 w-5 text-terracotta-500" />
               Mis Suscripciones Mensuales
@@ -510,6 +537,14 @@ export function AccountPage() {
                   )}
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleOrderSubscriptionNow(sub)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-terracotta-600"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      Pedir entrega ahora
+                    </button>
                     <select
                       value={sub.preferredDeliveryDay}
                       onChange={(e) =>

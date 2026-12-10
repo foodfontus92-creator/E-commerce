@@ -178,7 +178,7 @@ export function CartDrawer() {
                     <img
                       src={item.imageUrl}
                       alt={item.productName}
-                      className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-16 w-16 shrink-0 rounded-xl bg-sand object-cover"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-start justify-between gap-2">

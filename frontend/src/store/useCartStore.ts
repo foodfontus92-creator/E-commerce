@@ -63,6 +63,7 @@ export const useCartStore = create<CartState>()(
             };
             return {
               items: updated,
+              drawerOpen: true,
               lastAddedMessage: `Agregado: ${product.name}`,
             };
           }
@@ -86,7 +87,8 @@ export const useCartStore = create<CartState>()(
 
           return {
             items: [...state.items, newItem],
-            lastAddedMessage: `Agregado: ${product.name}`,
+            drawerOpen: true,
+              lastAddedMessage: `Agregado: ${product.name}`,
           };
         }),
 

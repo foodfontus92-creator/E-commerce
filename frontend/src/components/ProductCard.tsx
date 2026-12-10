@@ -31,6 +31,7 @@ export function ProductCard({ product }: ProductCardProps) {
   const [quantity, setQuantity] = useState<number>(1);
   const [isSubscription, setIsSubscription] = useState<boolean>(false);
   const [justAdded, setJustAdded] = useState<boolean>(false);
+  const [imgError, setImgError] = useState<boolean>(false);
 
   const selectedVariant =
     product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
@@ -70,12 +71,25 @@ export function ProductCard({ product }: ProductCardProps) {
         to={`/producto/${product.slug}`}
         className="relative block aspect-[4/3] overflow-hidden bg-sand"
       >
-        <img
-          src={product.imageUrl}
-          alt={product.name}
-          loading="lazy"
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-        />
+        {product.imageUrl && !imgError ? (
+          <img
+            src={product.imageUrl}
+            alt={product.name}
+            loading="lazy"
+            onError={() => setImgError(true)}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-oat to-sand p-4 text-center">
+            <Package className="h-10 w-10 text-sage-500/70" />
+            <span className="mt-2 text-xs font-extrabold uppercase tracking-wider text-sage-700">
+              {product.brand}
+            </span>
+            <span className="mt-0.5 line-clamp-1 text-[11px] font-medium text-ink/60">
+              {product.name}
+            </span>
+          </div>
+        )}
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm ${

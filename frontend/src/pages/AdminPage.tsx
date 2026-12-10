@@ -33,6 +33,7 @@ import { AdminLayout } from '../components/AdminLayout';
 import { AdminCategoriesTab } from '../components/admin/AdminCategoriesTab';
 import { AdminCouponsTab } from '../components/admin/AdminCouponsTab';
 import { AdminUsersTab } from '../components/admin/AdminUsersTab';
+import { AdminBulkStockModal } from '../components/admin/AdminBulkStockModal';
 import { api, extractErrorMessage } from '../lib/api';
 import {
   DELIVERY_STATUS_LABEL,
@@ -130,6 +131,7 @@ export function AdminPage() {
   const [creatingClosure, setCreatingClosure] = useState<boolean>(false);
   const [reopeningClosureId, setReopeningClosureId] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [bulkModalOpen, setBulkModalOpen] = useState<boolean>(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [tags, setTags] = useState<CatalogTagItem[]>([]);
   const [newTagIds, setNewTagIds] = useState<string[]>([]);
@@ -1974,7 +1976,17 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
             </div>
           )}
 
-          {/* TAB 5: OFERTAS Y DESCUENTOS */}
+              <AdminBulkStockModal
+            open={bulkModalOpen}
+            onClose={() => setBulkModalOpen(false)}
+            products={products}
+            onSaved={loadAll}
+            notify={notify}
+          />
+        </>
+      )}
+
+      {/* TAB 5: OFERTAS Y DESCUENTOS */}
           {tab === 'offers' && (
             <div className="mt-6 space-y-4">
               <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
