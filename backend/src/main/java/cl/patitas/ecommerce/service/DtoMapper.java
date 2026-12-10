@@ -40,6 +40,12 @@ public class DtoMapper {
 
     public ProductResponse toProductResponse(Product product) {
         List<ProductVariantResponse> variants = product.getVariants().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        ProductVariant::getId,
+                        java.util.function.Function.identity(),
+                        (a, b) -> a
+                ))
+                .values().stream()
                 .sorted(Comparator.comparing(ProductVariant::getWeightKg))
                 .map(this::toVariantResponse)
                 .toList();
