@@ -1404,8 +1404,13 @@ public class AdminDispatchService {
         requireClientAdminAllowed(tenantId);
         CatalogTag tag = catalogTagRepository.findByIdAndTenantId(tagId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Característica no encontrada."));
-        tag.setActive(false);
-        catalogTagRepository.save(tag);
+        List<Product> tenantProducts = productRepository.findAllByTenantIdOrderByNameAsc(tenantId);
+        for (Product product : tenantProducts) {
+            if (product.getTags() != null && product.getTags().removeIf(t -> t.getId().equals(tagId))) {
+                productRepository.save(product);
+            }
+        }
+        catalogTagRepository.delete(tag);
     }
 
     // --- Cupones ---
