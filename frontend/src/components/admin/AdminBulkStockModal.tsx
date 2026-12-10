@@ -273,7 +273,7 @@ export function AdminBulkStockModal({
                         onChange={(e) =>
                           updateRow(variant.id, fallback, { stock: e.target.value })
                         }
-                        className={w-20 rounded-xl border px-2.5 py-1.5 font-extrabold tabular-nums focus:outline-none }
+                        className={`w-20 rounded-xl border px-2.5 py-1.5 font-extrabold tabular-nums focus:outline-none ${Number(row.stock) <= 5 ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-white text-slate-900"}`}
                       />
                     </td>
                   </tr>
