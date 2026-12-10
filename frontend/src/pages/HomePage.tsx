@@ -918,7 +918,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSelectedCategoryId('')}
+              onClick={() => { setSelectedCategoryId(''); setSelectedTagIds([]); setSelectedBrand(''); setOnlyFeaturedLocal(false); }}
               style={!selectedCategoryId ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
               className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
                 !selectedCategoryId
@@ -934,7 +934,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
+                  onClick={() => { setSelectedCategoryId(cat.id); setSelectedTagIds([]); setSelectedBrand(''); setOnlyFeaturedLocal(false); }}
                   style={active ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
                   className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
                     active
@@ -1021,7 +1021,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
             <p className="text-base font-extrabold text-ink">
               {showOffersOnly && !search && !selectedBrand && selectedTagIds.length === 0
                 ? 'Por el momento no hay ofertas o packs mayoristas publicados.'
-                : search || selectedBrand || selectedTagIds.length > 0
+                : search || selectedBrand || selectedCategoryId || selectedTagIds.length > 0
                 ? 'No encontramos productos disponibles con los filtros seleccionados.'
                 : 'Esta tienda aún no tiene productos publicados en su catálogo.'}
             </p>
