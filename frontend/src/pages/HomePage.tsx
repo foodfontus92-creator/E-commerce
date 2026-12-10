@@ -925,44 +925,78 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
         </RevealOnScroll>
 
         {visibleGroupedTags.length > 0 && (
-          <div className="mt-3 space-y-2 rounded-2xl border border-sage-200/80 bg-white/80 p-3.5">
-            {visibleGroupedTags.map(([groupName, groupTags]) => (
-              <div key={groupName} className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-ink/60">
-                  {groupName}:
-                </span>
-                {groupTags.map((tag) => {
-                  const active = selectedTagIds.includes(tag.id);
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedTagIds((prev) =>
-                          prev.includes(tag.id)
-                            ? prev.filter((id) => id !== tag.id)
-                            : [...prev, tag.id]
-                        )
-                      }
-                      style={
-                        active
-                          ? { backgroundColor: accentColor, borderColor: accentColor }
-                          : undefined
-                      }
-                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
-                        active
-                          ? 'text-white shadow-2xs'
-                          : 'border-sage-200 bg-oat text-ink/75 hover:border-sage-400'
-                      }`}
-                    >
-                      {tag.name}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        )}
+            <div className="mt-3 rounded-2xl border border-sage-200/80 bg-white/85 px-3.5 py-2.5">
+              {!selectedCategoryId && selectedTagIds.length === 0 && !showTagFilters ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-ink/65">
+                    Selecciona una categoría arriba o despliega los filtros por nutrición, etapa y formato.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTagFilters(true)}
+                    className="rounded-full border border-sage-300 bg-oat px-3 py-1 text-[11px] font-extrabold text-ink transition hover:border-sage-500"
+                  >
+                    + Filtrar por características ({visibleGroupedTags.length} grupos)
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {!selectedCategoryId && (
+                    <div className="flex items-center justify-between border-b border-sage-100 pb-1.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-ink/55">
+                        Filtros por característica
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTagIds([]);
+                          setShowTagFilters(false);
+                        }}
+                        className="text-[11px] font-bold text-ink/60 hover:text-ink"
+                      >
+                        Ocultar filtros
+                      </button>
+                    </div>
+                  )}
+                  {visibleGroupedTags.map(([groupName, groupTags]) => (
+                    <div key={groupName} className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-ink/60">
+                        {groupName}:
+                      </span>
+                      {groupTags.map((tag) => {
+                        const active = selectedTagIds.includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedTagIds((prev) =>
+                                prev.includes(tag.id)
+                                  ? prev.filter((id) => id !== tag.id)
+                                  : [...prev, tag.id]
+                              )
+                            }
+                            style={
+                              active
+                                ? { backgroundColor: accentColor, borderColor: accentColor }
+                                : undefined
+                            }
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                              active
+                                ? 'text-white shadow-sm'
+                                : 'border-sage-200 bg-oat text-ink/75 hover:border-sage-400'
+                            }`}
+                          >
+                            {tag.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
         {loading ? (
           <div className="mt-8 space-y-4">
