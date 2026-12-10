@@ -508,6 +508,7 @@ export interface CategoryItem {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl?: string | null;
   active: boolean;
 }
 
@@ -515,6 +516,7 @@ export interface CategoryUpsertPayload {
   name: string;
   slug?: string;
   description?: string;
+  imageUrl?: string;
   active: boolean;
 }
 
