@@ -1577,22 +1577,6 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                         ))}
                     </select>
                   )}
-                {categories.length > 0 && (
-                    <select
-                      value={newCategoryId}
-                      onChange={(e) => setNewCategoryId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
-                    >
-                      <option value="">Sin categoría asignada</option>
-                      {categories
-                        .filter((c) => c.active)
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Categoría: {c.name}
-                          </option>
-                        ))}
-                    </select>
-                  )}
 
                   {activeGroupedTags.length > 0 && (
                     <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
