@@ -26,6 +26,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: patitas_backend
+    volumes:
+      - uploads_data:/app/uploads
     restart: unless-stopped
     depends_on:
       postgres:
