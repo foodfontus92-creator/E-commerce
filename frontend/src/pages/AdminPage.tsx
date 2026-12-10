@@ -1780,7 +1780,16 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                         >
                           {p.active ? 'Activo' : 'Inactivo'}
                         </span>
-                        {/* 👇 PEGA AQUÍ EL BOTÓN DESTACAR 👇 */}
+                                        <button
+                  type="button"
+                  onClick={() => handleOpenEditProduct(p)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Editar
+                </button>
+
+                {/* 👇 PEGA AQUÍ EL BOTÓN DESTACAR 👇 */}
                         <button
                           type="button"
                           onClick={() => void handleToggleProductFeatured(p)}
