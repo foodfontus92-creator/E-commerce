@@ -101,7 +101,7 @@ public class SecurityConfig {
                     "/api/v1/auth/refresh",
                     "/api/v1/auth/logout"
                 ).permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/**", "/api/v1/media/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/delivery-slots/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/storefront/config", "/api/v1/public/tenant").permitAll()

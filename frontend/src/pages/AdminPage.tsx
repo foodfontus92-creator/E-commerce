@@ -162,6 +162,29 @@ export function AdminPage() {
   const [editProdCategoryId, setEditProdCategoryId] = useState('');
   const [editProdActive, setEditProdActive] = useState(true);
   const [savingEditProduct, setSavingEditProduct] = useState(false);
+  const [uploadingImageTarget, setUploadingImageTarget] = useState<'new' | 'edit' | null>(null);
+
+  const handleProductImageUpload = async (file: File | undefined, target: 'new' | 'edit') => {
+    if (!file) return;
+    setUploadingImageTarget(target);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post<{ url: string }>('/admin/uploads/products', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (target === 'new') {
+        setNewImageUrl(res.data.url);
+      } else {
+        setEditProdImageUrl(res.data.url);
+      }
+      notify('Imagen subida correctamente al servidor.');
+    } catch (err) {
+      notify(extractErrorMessage(err), true);
+    } finally {
+      setUploadingImageTarget(null);
+    }
+  };
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
 
@@ -1567,13 +1590,37 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
                     onChange={(e) => setNewDescription(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                   />
+                  <div className="space-y-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <input
-                    type="url"
-                    placeholder="URL de imagen (opcional)"
+                    type="text"
+                    placeholder="URL de imagen o sube desde tu PC"
                     value={newImageUrl}
                     onChange={(e) => setNewImageUrl(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                   />
+                  <label className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                    {uploadingImageTarget === 'new' ? 'Subiendo...' : 'Subir foto PC'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingImageTarget !== null}
+                      onChange={(e) => {
+                        void handleProductImageUpload(e.target.files?.[0], 'new');
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {newImageUrl && (
+                  <img
+                    src={newImageUrl}
+                    alt="Vista previa"
+                    className="h-20 w-20 rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+              </div>
                   {categories.length > 0 && (
                     <select
                       value={newCategoryId}
@@ -2413,16 +2460,39 @@ const handleSaveEditProduct = async (e: React.FormEvent) => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700">URL de imagen *</label>
+            <label className="block text-xs font-bold text-slate-700">Imagen del producto *</label>
+            <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+              <input
+                required
+                type="text"
+                maxLength={500}
+                placeholder="https://... o sube una foto desde tu PC"
+                value={editProdImageUrl}
+                onChange={(e) => setEditProdImageUrl(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+              />
+              <label className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                {uploadingImageTarget === 'edit' ? 'Subiendo...' : 'Subir foto PC'}
                 <input
-                  required
-                  type="url"
-                  maxLength={500}
-                  value={editProdImageUrl}
-                  onChange={(e) => setEditProdImageUrl(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploadingImageTarget !== null}
+                  onChange={(e) => {
+                    void handleProductImageUpload(e.target.files?.[0], 'edit');
+                    e.target.value = '';
+                  }}
+                  className="hidden"
                 />
-              </div>
+              </label>
+            </div>
+            {editProdImageUrl && (
+              <img
+                src={editProdImageUrl}
+                alt="Vista previa producto"
+                className="mt-2 h-24 w-24 rounded-xl border border-slate-200 object-cover"
+              />
+            )}
+          </div>
 
 
                             {activeGroupedTags.length > 0 && (
