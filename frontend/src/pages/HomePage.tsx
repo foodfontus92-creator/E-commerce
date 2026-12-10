@@ -914,41 +914,6 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
           </div>
         </RevealOnScroll>
 
-        {categories.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => { setSelectedCategoryId(''); setSelectedTagIds([]); setSelectedBrand(''); setOnlyFeaturedLocal(false); }}
-              style={!selectedCategoryId ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
-              className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
-                !selectedCategoryId
-                  ? 'text-white shadow-xs'
-                  : 'border-sage-200 bg-white text-ink/75 hover:border-sage-400'
-              }`}
-            >
-              Todas las categorías
-            </button>
-            {categories.map((cat) => {
-              const active = selectedCategoryId === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => { setSelectedCategoryId(cat.id); setSelectedTagIds([]); setSelectedBrand(''); setOnlyFeaturedLocal(false); }}
-                  style={active ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? 'text-white shadow-xs'
-                      : 'border-sage-200 bg-white text-ink/75 hover:border-sage-400'
-                  }`}
-                >
-                  {cat.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {visibleGroupedTags.length > 0 && (
           <div className="mt-3 space-y-2 rounded-2xl border border-sage-200/80 bg-white/80 p-3.5">
             {visibleGroupedTags.map(([groupName, groupTags]) => (

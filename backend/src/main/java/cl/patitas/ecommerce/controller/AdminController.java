@@ -80,6 +80,12 @@ public class AdminController {
     ) {
         return ResponseEntity.ok(adminDispatchService.updateVariant(variantId, request));
     }
+    @DeleteMapping("/variants/{variantId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteVariant(@PathVariable UUID variantId) {
+        adminDispatchService.deleteVariant(variantId);
+        return ResponseEntity.noContent().build();
+    }
 
     // --- Pedidos y Reparto (Accesible por Admin y Operador) ---
 

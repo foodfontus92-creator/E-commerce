@@ -296,6 +296,27 @@ public class AdminDispatchService {
         }
         return dtoMapper.toVariantResponse(saved);
     }
+    @Transactional
+    public void deleteVariant(UUID variantId) {
+        Long tenantId = TenantContext.requireTenantId();
+        requireClientAdminAllowed(tenantId);
+        ProductVariant variant = variantRepository.findById(variantId)
+            .filter(v -> tenantId.equals(v.getProduct().getTenantId()))
+            .orElseThrow(() -> new ResourceNotFoundException("Variante no encontrada."));
+
+        Product product = variant.getProduct();
+        if (product.getVariants().size() <= 1) {
+            throw new BusinessValidationException("El producto debe conservar al menos un formato o presentación.");
+        }
+
+        try {
+            product.removeVariant(variant);
+            variantRepository.delete(variant);
+            variantRepository.flush();
+        } catch (Exception ex) {
+            throw new BusinessValidationException("No se puede eliminar este formato porque ya tiene pedidos o suscripciones asociadas.");
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<OrderResponse> listAllOrders() {

@@ -683,6 +683,19 @@ try {
       setSavingVariantId(null);
     }
   };
+  const handleDeleteVariant = async (variant: ProductVariant) => {
+    setSavingVariantId(variant.id);
+    setError(null);
+    try {
+      await api.delete(`/admin/variants/${variant.id}`);
+      notify(`Formato ${formatWeight(variant.weightKg)} (${variant.sku}) eliminado.`);
+      await loadAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'No se pudo eliminar el formato.'));
+    } finally {
+      setSavingVariantId(null);
+    }
+  };
 
 const handleToggleProductActive = async (product: Product) => {
     setError(null);
