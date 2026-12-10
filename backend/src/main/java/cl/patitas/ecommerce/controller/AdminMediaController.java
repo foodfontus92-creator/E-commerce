@@ -93,7 +93,7 @@ public class AdminMediaController {
         @PathVariable String tenantFolder,
         @PathVariable String filename
     ) throws IOException {
-        if (!tenantFolder.matches("^tenant-\\d+$") || !filename.matches("^[a-f0-9\\-]+\\.(jpg|png|webp)$")) {
+        if (!tenantFolder.matches("^tenant-\\d+$") || !filename.matches("^[a-z0-9\\-]+\\.(jpg|png|webp)$")) {
             return ResponseEntity.badRequest().build();
         }
 
