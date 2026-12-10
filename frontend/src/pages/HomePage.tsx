@@ -159,6 +159,7 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [catalogTags, setCatalogTags] = useState<CatalogTagItem[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [showTagFilters, setShowTagFilters] = useState<boolean>(false);
   const [onlyOffersLocal, setOnlyOffersLocal] = useState<boolean>(mode === 'offers');
   const [onlyFeaturedLocal, setOnlyFeaturedLocal] = useState<boolean>(false);
   const [activeSlide, setActiveSlide] = useState<number>(0);
@@ -272,6 +273,9 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
   );
 
   const visibleGroupedTags = useMemo(() => {
+    const activeCat = categories.find((c) => c.id === selectedCategoryId);
+    const catSlug = activeCat?.slug?.toLowerCase() ?? '';
+
     const sourceProducts = selectedCategoryId
       ? products.filter((p) => p.categoryId === selectedCategoryId)
       : products;
@@ -285,12 +289,18 @@ export function HomePage({ mode = 'home' }: HomePageProps) {
     const map = new Map<string, CatalogTagItem[]>();
     for (const tag of catalogTags) {
       if (!usedIds.has(tag.id)) continue;
+      const gLower = tag.groupName.toLowerCase();
+      // Evitar mostrar etiquetas de otra especie dentro de una categoría específica
+      if (catSlug === 'perros' && (gLower.includes('gato') || gLower.includes('otras mascotas'))) continue;
+      if (catSlug === 'gatos' && (gLower.includes('perro') || gLower.includes('otras mascotas'))) continue;
+      if (catSlug === 'otras-mascotas' && (gLower.includes('perro') || gLower.includes('gato'))) continue;
+
       const list = map.get(tag.groupName) ?? [];
       list.push(tag);
       map.set(tag.groupName, list);
     }
     return Array.from(map.entries());
-  }, [products, catalogTags, selectedCategoryId]);
+  }, [products, catalogTags, selectedCategoryId, categories]);
 
   const featuredProducts = useMemo(
     () => products.filter((p) => p.featured),
