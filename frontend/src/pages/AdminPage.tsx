@@ -180,7 +180,7 @@ export function AdminPage() {
       }
       notify('Imagen subida correctamente al servidor.');
     } catch (err) {
-      notify(extractErrorMessage(err), true);
+      notify(extractErrorMessage(err));
     } finally {
       setUploadingImageTarget(null);
     }
