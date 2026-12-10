@@ -258,8 +258,8 @@ public class AdminDispatchService {
         }
 
         ProductVariant variant = new ProductVariant();
-        applyVariantFields(variant, request);
         product.addVariant(variant);
+        applyVariantFields(variant, request);
         productRepository.save(product);
         return dtoMapper.toVariantResponse(variant);
     }
@@ -1843,9 +1843,50 @@ public class AdminDispatchService {
 
     private void applyVariantFields(ProductVariant variant, VariantUpsertRequest request) {
         variant.setWeightKg(request.weightKg());
-        variant.setSku(inputSanitizer.sanitizePlainText(request.sku()).toUpperCase(Locale.ROOT));
+        String rawSku = request.sku() == null ? "" : inputSanitizer.sanitizePlainText(request.sku()).trim().toUpperCase(Locale.ROOT);
+        if (rawSku.isBlank() || rawSku.matches("^(SKU|VAR)-\\d+$")) {
+            Product parent = variant.getProduct();
+            String brand = parent != null ? parent.getBrand() : null;
+            String name = parent != null ? parent.getName() : null;
+            variant.setSku(buildSmartSku(brand, name, request.weightKg()));
+        } else {
+            variant.setSku(rawSku);
+        }
         variant.setPriceClp(request.priceClp());
         variant.setSubscriptionDiscountPercent(request.subscriptionDiscountPercent());
         variant.setStock(request.stock());
+    }
+
+    private String buildSmartSku(String brand, String productName, java.math.BigDecimal weightKg) {
+        String b = sanitizeSkuPart(brand, 3, "GEN");
+        String p = sanitizeSkuPart(productName, 3, "PRD");
+        String w;
+        if (weightKg == null) {
+            w = "1KG";
+        } else if (weightKg.compareTo(java.math.BigDecimal.ONE) < 0) {
+            int grams = weightKg.multiply(java.math.BigDecimal.valueOf(1000)).intValue();
+            w = grams + "G";
+        } else {
+            String stripped = weightKg.stripTrailingZeros().toPlainString().replace(".", "P");
+            w = stripped + "KG";
+        }
+        String baseSku = b + "-" + p + "-" + w;
+        String candidate = baseSku;
+        int suffix = 2;
+        while (variantRepository.existsBySkuIgnoreCase(candidate)) {
+            candidate = baseSku + "-V" + suffix;
+            suffix++;
+        }
+        return candidate;
+    }
+
+    private String sanitizeSkuPart(String raw, int len, String fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        String normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+                .replaceAll("[^\\p{ASCII}]", "")
+                .replaceAll("[^A-Za-z0-9]", "")
+                .toUpperCase();
+        if (normalized.isEmpty()) return fallback;
+        return normalized.length() >= len ? normalized.substring(0, len) : normalized;
     }
 }
